@@ -1,9 +1,10 @@
-import { useEffect, useId, useState, type ComponentProps } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
 import { CircleAlert, CircleCheck, Loader2, Plus } from "lucide-react";
 import { useAssessmentWrites } from "../../hooks/useAssessmentWrites";
 import {
   checkEdit,
   emptyValues,
+  hasUnsavedAdd,
   withoutErrors,
   type EditErrors,
   type EditValues,
@@ -25,6 +26,7 @@ interface AddAssessmentFormProps {
   /** Called once it is saved, in place of the form's own message. */
   onAdded?: () => void;
   onCancel?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 /** Adding one assessment: the whole form on the Add tab, a short one on a calendar day. */
@@ -35,6 +37,7 @@ const AddAssessmentForm = ({
   day,
   onAdded,
   onCancel,
+  onDirtyChange,
 }: AddAssessmentFormProps) => {
   const id = useId();
   const { add } = useAssessmentWrites(semesterId);
@@ -42,6 +45,18 @@ const AddAssessmentForm = ({
   const [errors, setErrors] = useState<EditErrors>({});
   const [isSaving, setIsSaving] = useState(false);
   const [result, setResult] = useState<"added" | "failed" | null>(null);
+
+  const dirty = hasUnsavedAdd(values, day ?? "");
+  const dirtyChange = useRef(onDirtyChange);
+  useEffect(() => {
+    dirtyChange.current = onDirtyChange;
+  });
+
+  useEffect(() => {
+    dirtyChange.current?.(dirty);
+  }, [dirty]);
+
+  useEffect(() => () => dirtyChange.current?.(false), []);
 
   // One-shot success feedback clears itself; errors stay until the next attempt
   useEffect(() => {

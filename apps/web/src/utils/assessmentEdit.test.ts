@@ -6,6 +6,8 @@ import {
   editChanges,
   editValues,
   emptyValues,
+  hasUnsavedAdd,
+  hasUnsavedEdit,
   withoutErrors,
   type EditValues,
 } from "./assessmentEdit";
@@ -237,4 +239,39 @@ describe("a new assessment", () => {
 it("withoutErrors drops only the errors of the fields being fixed", () => {
   const errors = { assignmentName: "Enter a name", weight: "Enter a weight from 0 to 100" };
   expect(withoutErrors(errors, { weight: "12" })).toEqual({ assignmentName: "Enter a name" });
+});
+
+describe("unsaved change detection", () => {
+  it("detects unsaved input in the add form and clears when reverted or reset", () => {
+    const initial = emptyValues("2026-10-15");
+    expect(hasUnsavedAdd(initial, "2026-10-15")).toBe(false);
+
+    const typed = { ...initial, assignmentName: "Lab 1" };
+    expect(hasUnsavedAdd(typed, "2026-10-15")).toBe(true);
+    expect(hasUnsavedAdd({ ...initial, weight: "12." }, "2026-10-15")).toBe(true);
+    expect(hasUnsavedAdd({ ...initial, isBonus: true }, "2026-10-15")).toBe(true);
+    expect(hasUnsavedAdd({ ...initial, dueTime: "17:00" }, "2026-10-15")).toBe(true);
+    expect(hasUnsavedAdd({ ...initial, status: "In progress" }, "2026-10-15")).toBe(true);
+
+    expect(hasUnsavedAdd({ ...typed, assignmentName: "" }, "2026-10-15")).toBe(false);
+    expect(hasUnsavedAdd(emptyValues(""), "")).toBe(false);
+    expect(hasUnsavedAdd({ ...emptyValues(""), dueDate: "2026-10-15" }, "")).toBe(true);
+  });
+
+  it("detects unsaved edits in the edit form and clears when reverted", () => {
+    const initial = editValues(assessment);
+    expect(hasUnsavedEdit(initial, assessment)).toBe(false);
+
+    expect(hasUnsavedEdit({ ...initial, assignmentName: "Midterm " }, assessment)).toBe(true);
+    expect(hasUnsavedEdit({ ...initial, courseName: "cis3760" }, assessment)).toBe(true);
+    expect(hasUnsavedEdit({ ...initial, weight: "abc" }, assessment)).toBe(true);
+    expect(hasUnsavedEdit({ ...initial, isBonus: true }, assessment)).toBe(true);
+    expect(hasUnsavedEdit({ ...initial, status: "Submitted" }, assessment)).toBe(true);
+    expect(hasUnsavedEdit(initial, assessment)).toBe(false);
+
+    const flagged = makeAssessment({ needsReview: true, dateAsWritten: "TBA" });
+    const flaggedInitial = editValues(flagged);
+    expect(hasUnsavedEdit(flaggedInitial, flagged)).toBe(false);
+    expect(hasUnsavedEdit({ ...flaggedInitial, dueDate: "2026-12-12" }, flagged)).toBe(true);
+  });
 });
