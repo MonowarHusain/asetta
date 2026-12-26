@@ -228,7 +228,7 @@ const AssessmentsTable: React.FC<AssessmentsTableProps> = ({
                       courses={coursesForEdit(courses, assessments, assessment)}
                       courseColors={courseColors}
                       showWeight={showWeight}
-                      onSave={(fields) => saveEdit(assessment.id ?? "", fields)}
+                      onSave={(changes) => saveEdit(assessment.id ?? "", changes)}
                       onClose={handleEditClose}
                     />
                   ) : (

@@ -750,7 +750,9 @@ key of the account's own (`utils/lastSemester.ts`).
   faint ring), not `bg-popover`, whose dark gray hides the fields. The name has the focus, Enter saves, Escape cancels,
   and closing puts the focus back on the row's menu. The row being edited stays in the list until
   its form closes, even when the filter no longer matches it. It owns its draft; what may be saved
-  is `checkEdit` (`utils/assessmentEdit.ts`). A wrong field says so under itself, and a refused save
+  is `checkEdit` (`utils/assessmentEdit.ts`). It saves only what differs from the values it opened
+  with (`editChanges`), so a field changed elsewhere in the meantime stays; with nothing changed,
+  saving just closes it. A wrong field says so under itself, and a refused save
   keeps the form open with what was typed.
 - **A note is read and written on its row, never in a pop-up** (founder call; `RowNote` and
   `NoteEditor` in `tables/assessments/`). Closed, it shows its first two lines as plain text

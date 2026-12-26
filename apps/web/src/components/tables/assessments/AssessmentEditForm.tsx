@@ -3,10 +3,11 @@ import { CircleAlert, Loader2 } from "lucide-react";
 import type { Assessment } from "@/types/assessment";
 import {
   checkEdit,
+  editChanges,
   editValues,
   withoutErrors,
+  type EditChanges,
   type EditErrors,
-  type EditFields,
   type EditValues,
 } from "../../../utils/assessmentEdit";
 import { outlineDateText } from "../../../utils/urgency";
@@ -20,8 +21,8 @@ interface AssessmentEditFormProps {
   courses: string[];
   courseColors: Record<string, string>;
   showWeight: boolean;
-  /** Writes the edit; a rejection keeps the form open with what was typed. */
-  onSave: (fields: EditFields) => Promise<void>;
+  /** Writes what changed; a rejection keeps the form open with what was typed. */
+  onSave: (changes: EditChanges) => Promise<void>;
   onClose: () => void;
 }
 
@@ -38,7 +39,9 @@ const AssessmentEditForm = ({
   onClose,
 }: AssessmentEditFormProps) => {
   const id = useId();
-  const [values, setValues] = useState(() => editValues(assessment));
+  // The prop is live: compared with it, a field changed elsewhere would look like an edit
+  const [opened] = useState(assessment);
+  const [values, setValues] = useState(() => editValues(opened));
   const [errors, setErrors] = useState<EditErrors>({});
   const [isSaving, setIsSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -53,16 +56,21 @@ const AssessmentEditForm = ({
     const dateInput = document.getElementById(fieldId(id, "dueDate"));
     // A partly typed date reads as "", which would save a flagged assessment without it
     const isDateHalfTyped = dateInput instanceof HTMLInputElement && dateInput.validity.badInput;
-    const result = checkEdit(values, assessment, courses, isDateHalfTyped);
+    const result = checkEdit(values, opened, courses, isDateHalfTyped);
     if ("errors" in result) {
       setErrors(result.errors);
       document.getElementById(fieldId(id, Object.keys(result.errors)[0]))?.focus();
       return;
     }
+    const changes = editChanges(result.fields, opened);
+    if (!changes) {
+      onClose();
+      return;
+    }
     setIsSaving(true);
     setSaveFailed(false);
     try {
-      await onSave(result.fields);
+      await onSave(changes);
       onClose();
     } catch (error) {
       console.error("Error updating assessment:", error);
@@ -80,7 +88,7 @@ const AssessmentEditForm = ({
         onClose();
       }}
       noValidate
-      aria-label={`Edit ${assessment.assignmentName}`}
+      aria-label={`Edit ${opened.assignmentName}`}
       className="rounded-card card-p-5 bg-card shadow-lg ring-1 ring-foreground/10 motion-safe:animate-fade-in"
     >
       <AssessmentFields
@@ -91,7 +99,7 @@ const AssessmentEditForm = ({
         courses={courses}
         courseColors={courseColors}
         hidden={showWeight ? [] : ["weight"]}
-        dateHint={assessment.needsReview ? outlineDateText(assessment) : undefined}
+        dateHint={opened.needsReview ? outlineDateText(opened) : undefined}
         autoFocus
       />
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeAssessment } from "@/test/assessments";
+import type { Assessment } from "@/types/assessment";
 import {
   checkEdit,
   editChanges,
@@ -136,57 +137,76 @@ describe("checkEdit", () => {
 });
 
 describe("editChanges", () => {
-  const base = {
-    assignmentName: "Final",
-    courseName: "CIS 3760",
-    dueTime: "23:59",
-    weight: 35,
-    isBonus: false,
-    status: "Not started" as const,
+  /** What the form saves when `edits` are typed into the one that opened on `opened`. */
+  const save = (
+    edits: Partial<EditValues>,
+    opened: Assessment = assessment,
+    courses = ["PSYC 1000"],
+  ) => {
+    const result = check(edits, opened, courses);
+    if ("errors" in result) throw new Error(JSON.stringify(result.errors));
+    return editChanges(result.fields, opened);
   };
 
-  it("removes needsReview and dateAsWritten when a due date is chosen", () => {
-    expect(editChanges({ ...base, dueDate: "2026-12-12" })).toEqual({
-      set: {
-        assignmentName: "Final",
-        courseName: "CIS 3760",
-        dueDate: "2026-12-12",
-        dueTime: "23:59",
-        weight: 35,
-        status: "Not started",
-      },
-      remove: ["isBonus", "needsReview", "dateAsWritten"],
+  it("writes only the name, so a status or best-of group changed meanwhile stays", () => {
+    expect(save({ assignmentName: "Midterm exam" })).toEqual({
+      set: { assignmentName: "Midterm exam" },
+      remove: [],
     });
   });
 
-  it("leaves needsReview, dateAsWritten and dueDate untouched when no date is set", () => {
-    const changes = editChanges(base);
-    expect(changes).toEqual({
-      set: {
-        assignmentName: "Final",
-        courseName: "CIS 3760",
-        dueTime: "23:59",
-        weight: 35,
-        status: "Not started",
-      },
+  it("writes nothing when nothing changed", () => {
+    expect(save({})).toBeNull();
+    expect(save({}, makeAssessment({ isBonus: true }))).toBeNull();
+    expect(save({}, makeAssessment({ weight: 150 }))).toBeNull();
+    expect(save({}, makeAssessment({ courseName: "psyc 1000" }))).toBeNull();
+    expect(save({}, makeAssessment({ assignmentName: " Midterm " }))).toBeNull();
+  });
+
+  it.each<[string, Partial<EditValues>]>([
+    ["the same weight", { weight: "10" }],
+    ["the same weight written another way", { weight: "10,0%" }],
+    ["spaces around the name", { assignmentName: " Midterm " }],
+    ["its own course spelled another way", { courseName: "cis3760" }],
+  ])("writes nothing for %s", (_, edits) => {
+    expect(save(edits, assessment, ["CIS 3760"])).toBeNull();
+  });
+
+  it.each<[Partial<EditValues>, object]>([
+    [{ status: "Submitted" }, { status: "Submitted" }],
+    [{ dueTime: "17:00" }, { dueTime: "17:00" }],
+    [{ weight: "12,5" }, { weight: 12.5 }],
+    [{ weight: "" }, { weight: 0 }],
+    [{ courseName: "psyc1000" }, { courseName: "PSYC 1000" }],
+  ])("writes only what %j changed", (edits, set) => {
+    expect(save(edits)).toEqual({ set, remove: [] });
+  });
+
+  it("sets isBonus and removes bestOf when bonus is turned on", () => {
+    expect(save({ isBonus: true })).toEqual({ set: { isBonus: true }, remove: ["bestOf"] });
+  });
+
+  it("removes only isBonus when bonus is turned off", () => {
+    expect(save({ isBonus: false }, makeAssessment({ isBonus: true }))).toEqual({
+      set: {},
       remove: ["isBonus"],
     });
-    expect(changes.set).not.toHaveProperty("dueDate");
   });
 
-  it("sets isBonus and removes bestOf when bonus is on", () => {
-    expect(editChanges({ ...base, isBonus: true, dueDate: "2026-12-12" })).toEqual({
-      set: {
-        assignmentName: "Final",
-        courseName: "CIS 3760",
-        dueDate: "2026-12-12",
-        dueTime: "23:59",
-        weight: 35,
-        isBonus: true,
-        status: "Not started",
-      },
-      remove: ["bestOf", "needsReview", "dateAsWritten"],
-    });
+  it("clears the review flag and wording when a due date is chosen, even the day stored", () => {
+    const flagged = makeAssessment({ needsReview: true, dateAsWritten: "TBA" });
+    for (const dueDate of ["2026-12-12", flagged.dueDate]) {
+      expect(save({ dueDate }, flagged)).toEqual({
+        set: { dueDate },
+        remove: ["needsReview", "dateAsWritten"],
+      });
+    }
+  });
+
+  it("leaves a flagged date alone when it is left unset", () => {
+    const flagged = makeAssessment({ needsReview: true, dateAsWritten: "TBA" });
+    expect(save({ weight: "35" }, flagged)).toEqual({ set: { weight: 35 }, remove: [] });
+    expect(save({}, flagged)).toBeNull();
   });
 });
 
