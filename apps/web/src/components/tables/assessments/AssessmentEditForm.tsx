@@ -1,10 +1,11 @@
-import { useId, useState, type ComponentProps } from "react";
+import { useId, useLayoutEffect, useState, type ComponentProps } from "react";
 import { CircleAlert, Loader2 } from "lucide-react";
 import type { Assessment } from "@/types/assessment";
 import {
   checkEdit,
   editChanges,
   editValues,
+  hasUnsavedEdit,
   withoutErrors,
   type EditChanges,
   type EditErrors,
@@ -24,6 +25,10 @@ interface AssessmentEditFormProps {
   /** Writes what changed; a rejection keeps the form open with what was typed. */
   onSave: (changes: EditChanges) => Promise<void>;
   onClose: () => void;
+  /** Told when typed text appears or goes; false once the form closes. Pass a stable function. */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Keep the form open on Escape when it holds unsaved changes (used in DayDialog). */
+  keepDirtyOnEscape?: boolean;
 }
 
 /**
@@ -37,6 +42,8 @@ const AssessmentEditForm = ({
   showWeight,
   onSave,
   onClose,
+  onDirtyChange,
+  keepDirtyOnEscape = false,
 }: AssessmentEditFormProps) => {
   const id = useId();
   // The prop is live: compared with it, a field changed elsewhere would look like an edit
@@ -45,6 +52,13 @@ const AssessmentEditForm = ({
   const [errors, setErrors] = useState<EditErrors>({});
   const [isSaving, setIsSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+
+  const dirty = hasUnsavedEdit(values, opened);
+  // A plain effect can run after the next click, which would still close the dialog over the text
+  useLayoutEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
 
   const handleChange = (edit: Partial<EditValues>) => {
     setValues((prev) => ({ ...prev, ...edit }));
@@ -85,6 +99,7 @@ const AssessmentEditForm = ({
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
         e.stopPropagation();
+        if (keepDirtyOnEscape && dirty) return;
         onClose();
       }}
       noValidate

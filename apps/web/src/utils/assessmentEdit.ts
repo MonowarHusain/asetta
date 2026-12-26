@@ -2,7 +2,7 @@ import { MAX_YEAR, MIN_YEAR } from "../lib/upload/normalize";
 import type { Assessment, AssessmentStatus } from "../types/assessment";
 import { validateCourseName } from "./courseName";
 import { matchingCourse } from "./courseSuggestions";
-import { unsavedEdits } from "./formEdits";
+import { isDirty, unsavedEdits } from "./formEdits";
 import { parseNumberInput } from "./numberInput";
 
 /** The add or edit form as typed. The weight stays text, so "12." doesn't turn into "12" mid-word. */
@@ -47,6 +47,16 @@ export const emptyValues = (dueDate: string): EditValues => ({
   isBonus: false,
   status: "Not started",
 });
+
+/** True when the add form differs from a fresh form for `day`. */
+export function hasUnsavedAdd(values: EditValues, day = ""): boolean {
+  return isDirty(values, emptyValues(day));
+}
+
+/** True when the edit form differs from the assessment values it opened with. */
+export function hasUnsavedEdit(values: EditValues, opened: Assessment): boolean {
+  return isDirty(values, editValues(opened));
+}
 
 /** The errors left once the fields in `edit` are being fixed. */
 export const withoutErrors = (errors: EditErrors, edit: Partial<EditValues>): EditErrors =>

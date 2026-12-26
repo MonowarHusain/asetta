@@ -6,6 +6,7 @@ import { useDialogFocus } from "../../hooks/useDialogFocus";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import type { Assessment, AssessmentStatus } from "../../types/assessment";
 import { dateString } from "../../utils/dateUtils";
+import { canDismissDayDialog, type DayDialogForm } from "../../utils/dayDialog";
 import { countOf } from "../../utils/text";
 import AddAssessmentForm from "../forms/AddAssessmentForm";
 import AssessmentEditForm from "../tables/assessments/AssessmentEditForm";
@@ -35,9 +36,20 @@ const DayDialog = ({ date, due, semesterId, courses, courseColors, onClose }: Da
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = due.find((assessment) => assessment.id === editingId);
   const [isAdding, setIsAdding] = useState(due.length === 0);
+  const [addDirty, setAddDirty] = useState(false);
+  const [editDirty, setEditDirty] = useState(false);
   const [statusFailed, setStatusFailed] = useState(false);
+
+  const activeForm: DayDialogForm = editing ? "edit" : isAdding ? "add" : null;
+  const dismiss = () => {
+    if (canDismissDayDialog(activeForm, { add: addDirty, edit: editDirty })) {
+      onClose();
+    }
+  };
+
   useScrollLock();
-  useDialogFocus(dialog, onClose);
+  // Back/Forward moves away from the hidden Calendar tab, so it must still unlock scroll
+  useDialogFocus(dialog, dismiss, true, onClose);
 
   const title = date.toLocaleDateString(undefined, {
     weekday: "long",
@@ -58,7 +70,7 @@ const DayDialog = ({ date, due, semesterId, courses, courseColors, onClose }: Da
   return (
     <div
       className="fixed inset-0 z-150 flex items-center justify-center bg-black/60 p-4"
-      onClick={onClose}
+      onClick={dismiss}
     >
       <div
         ref={dialog}
@@ -103,8 +115,11 @@ const DayDialog = ({ date, due, semesterId, courses, courseColors, onClose }: Da
                 courseColors={courseColors}
                 showWeight={displayPreferences.showWeight}
                 onSave={(changes) => saveEdit(editing.id ?? "", changes)}
+                onDirtyChange={setEditDirty}
+                keepDirtyOnEscape
                 onClose={() => {
                   setEditingId(null);
+                  setEditDirty(false);
                   dialog.current?.focus();
                 }}
               />
@@ -133,6 +148,8 @@ const DayDialog = ({ date, due, semesterId, courses, courseColors, onClose }: Da
                               size="icon-sm"
                               onClick={() => {
                                 setIsAdding(false);
+                                setAddDirty(false);
+                                setEditDirty(false);
                                 setEditingId(assessment.id ?? null);
                               }}
                               aria-label={`Edit ${assessment.assignmentName}`}
@@ -153,17 +170,30 @@ const DayDialog = ({ date, due, semesterId, courses, courseColors, onClose }: Da
                   courses={courses}
                   courseColors={courseColors}
                   day={dateString(date)}
+                  onDirtyChange={setAddDirty}
                   onAdded={() => {
                     setIsAdding(false);
+                    setAddDirty(false);
                     dialog.current?.focus();
                   }}
-                  onCancel={due.length > 0 ? () => setIsAdding(false) : onClose}
+                  onCancel={
+                    due.length > 0
+                      ? () => {
+                          setIsAdding(false);
+                          setAddDirty(false);
+                          dialog.current?.focus();
+                        }
+                      : onClose
+                  }
                 />
               ) : (
                 <Button
                   type="button"
                   variant="secondary"
-                  onClick={() => setIsAdding(true)}
+                  onClick={() => {
+                    setAddDirty(false);
+                    setIsAdding(true);
+                  }}
                   className="w-full"
                 >
                   <Plus aria-hidden />

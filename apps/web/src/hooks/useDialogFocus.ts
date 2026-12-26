@@ -21,6 +21,8 @@ export function useDialogFocus(
   onClose: () => void,
   /** For a dialog that stays mounted while closed. */
   isOpen = true,
+  /** Overrides what Back/Forward runs when it differs from Escape. */
+  onBack = onClose,
 ) {
   // Read while the dialog first renders: by the time effects run, autoFocus has moved the focus in
   // A closed dialog can render on the server, where there is no document and nothing to return to
@@ -38,7 +40,7 @@ export function useDialogFocus(
     close.current = onClose;
   });
 
-  useCloseOnBack(onClose, isOpen);
+  useCloseOnBack(onBack, isOpen);
 
   useEffect(() => {
     const element = dialog.current;
