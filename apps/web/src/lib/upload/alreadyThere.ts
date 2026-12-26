@@ -5,14 +5,14 @@ import { countOf } from "../../utils/text";
 import { MAX_ASSESSMENT_NAME_LENGTH, cleanText } from "./normalize";
 
 /** What two assessments are compared by. Saved docs may hold anything, so nothing is assumed. */
-interface Comparable {
+export interface Comparable {
   courseName?: unknown;
   assignmentName?: unknown;
   dueDate?: unknown;
   needsReview?: unknown;
 }
 
-const nameKey = ({ courseName, assignmentName }: Comparable): string =>
+export const nameKey = ({ courseName, assignmentName }: Comparable): string =>
   JSON.stringify([
     courseKey(cleanText(courseName, MAX_COURSE_NAME_LENGTH)),
     // Punctuation stays: "Lab 1.1" and "Lab 11" are two labs
@@ -71,4 +71,20 @@ export function alreadyThereText({
   return `${alreadyThere} of the assessments found ${
     one ? "was" : "were"
   } already in this semester, so ${one ? "it wasn't" : "they weren't"} added again.`;
+}
+
+/** The upload in one or two sentences, as the page shows it. */
+export function uploadSummary(
+  result: Pick<ExtractionResult, "processedFiles" | "totalAssessments" | "alreadyThere">,
+): string {
+  const { processedFiles, totalAssessments, alreadyThere = 0 } = result;
+  const nothingNew = totalAssessments === 0 && alreadyThere > 0;
+  return [
+    `Processed ${countOf(processedFiles, "file")}${
+      nothingNew ? "" : `, added ${countOf(totalAssessments, "assessment")}`
+    }.`,
+    alreadyThereText(result),
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

@@ -177,3 +177,32 @@ describe("onboardingStateFrom", () => {
     expect(blocked.showExitModal).toBe(false);
   });
 });
+
+describe("onboardingReducer ANSWER_MOVES", () => {
+  it("replaces the result an answer is about, and ignores a late answer to an older one", () => {
+    const first = { processedFiles: 1, totalAssessments: 1, alreadyThere: 0 };
+    const answered = { ...first, movesAnswer: "kept" as const };
+    const second = { processedFiles: 1, totalAssessments: 2, alreadyThere: 0 };
+
+    const withFirst = onboardingReducer(initialOnboardingState, {
+      type: "SET_UPLOAD_COMPLETE",
+      payload: first,
+    });
+    const updated = onboardingReducer(withFirst, {
+      type: "ANSWER_MOVES",
+      payload: { asked: first, answered },
+    });
+    expect(updated.extractionResults).toBe(answered);
+
+    const withSecond = onboardingReducer(withFirst, {
+      type: "SET_UPLOAD_COMPLETE",
+      payload: second,
+    });
+    const ignored = onboardingReducer(withSecond, {
+      type: "ANSWER_MOVES",
+      payload: { asked: first, answered },
+    });
+    expect(ignored).toBe(withSecond);
+    expect(ignored.extractionResults).toBe(second);
+  });
+});

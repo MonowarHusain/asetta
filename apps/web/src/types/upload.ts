@@ -17,6 +17,27 @@ export interface UnreadFile {
   reason: UnreadReason;
 }
 
+interface DueAt {
+  dueDate: string;
+  /** Padded 24-hour HH:MM. */
+  dueTime: string;
+}
+
+/** An assessment the semester already had, which an upload found on another date. */
+export interface MovedAssessment {
+  /** The one the semester already had. A move changes its date and nothing else. */
+  id: string;
+  courseName: string;
+  assignmentName: string;
+  from: DueAt;
+  to: DueAt;
+  /** What the upload added on the outline's date. A move deletes it. */
+  copy: { id: string; weight: number };
+}
+
+/** What the student answered: both dates stay, or what the move did. */
+export type MovesAnswer = "kept" | { moved: MovedAssessment[]; notMoved: MovedAssessment[] };
+
 export interface ExtractionResult {
   processedFiles: number;
   /** Assessments added. */
@@ -31,4 +52,8 @@ export interface ExtractionResult {
     assessmentCount: number;
   }>;
   processingTime?: number;
+  /** Assessments found on another date than the semester has. Each is on both until the student answers. */
+  moves?: MovedAssessment[];
+  /** Set in the browser once the student has answered about `moves`. */
+  movesAnswer?: MovesAnswer;
 }

@@ -45,6 +45,7 @@ type OnboardingAction =
   | { type: "SET_ERROR"; payload: string | null }
   | { type: "SET_EXIT_ERROR"; payload: string | null }
   | { type: "SET_UPLOAD_COMPLETE"; payload: ExtractionResult }
+  | { type: "ANSWER_MOVES"; payload: { asked: ExtractionResult; answered: ExtractionResult } }
   | { type: "SET_UPLOADING"; payload: boolean }
   | { type: "SHOW_EXIT_MODAL" }
   | { type: "HIDE_EXIT_MODAL" };
@@ -99,6 +100,12 @@ export function onboardingReducer(
         ...state,
         hasCompletedUpload: true,
         extractionResults: action.payload,
+      };
+    case "ANSWER_MOVES":
+      if (state.extractionResults !== action.payload.asked) return state;
+      return {
+        ...state,
+        extractionResults: action.payload.answered,
       };
     case "SET_UPLOADING":
       return {

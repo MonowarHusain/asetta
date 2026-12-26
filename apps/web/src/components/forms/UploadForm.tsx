@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { CircleAlert, CircleCheck, CloudUpload, FileText, Loader2, Zap } from "lucide-react";
 import { UploadFormProps } from "../../types/upload";
 import { cn } from "@/lib/utils";
+import { useMovedAssessments } from "../../hooks/useMovedAssessments";
 import { useSyllabusUpload } from "../../hooks/useSyllabusUpload";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -9,6 +10,7 @@ import RateLimitNotice from "../ui/RateLimitNotice";
 import ExtractionSuccessModal from "../modals/ExtractionSuccessModal";
 import ApiLimitReachedModal from "../modals/ApiLimitReachedModal";
 import CopyrightAgreement from "./CopyrightAgreement";
+import MovedAssessments from "./MovedAssessments";
 import OutlineNotice from "./OutlineNotice";
 import UnreadFilesNotice from "./UnreadFilesNotice";
 import { ACCEPTED_MIME_TYPE, MAX_FILE_BYTES, formatBytes } from "../../lib/upload/constants";
@@ -33,9 +35,15 @@ const UploadForm = ({ semesterId, courseColors }: UploadFormProps) => {
     dropZoneProps,
     upload,
     reset,
+    answerMoves,
     closeResult,
     closeLimitModal,
   } = useSyllabusUpload(semesterId);
+  const {
+    state: moveState,
+    move: moveDates,
+    keep: keepBothDates,
+  } = useMovedAssessments(semesterId, result, answerMoves);
   // Uploaded files leave the list; the next pick starts a new one
   const files = uploadStatus === "success" ? [] : picked;
   // Picked files are read as soon as the terms are agreed to: one start per pick
@@ -168,6 +176,17 @@ const UploadForm = ({ semesterId, courseColors }: UploadFormProps) => {
           </Alert>
         )}
 
+        {!resultOpen && result?.moves && result.moves.length > 0 && (
+          <MovedAssessments
+            moves={result.moves}
+            answer={result.movesAnswer}
+            state={moveState}
+            courseColors={courseColors}
+            onMove={moveDates}
+            onKeep={keepBothDates}
+          />
+        )}
+
         {!resultOpen && <UnreadFilesNotice files={unreadFiles} />}
 
         {uploadStatus === "rate_limited" ? (
@@ -226,6 +245,9 @@ const UploadForm = ({ semesterId, courseColors }: UploadFormProps) => {
           unreadFiles={unreadFiles}
           semesterId={semesterId}
           courseColors={courseColors}
+          moveState={moveState}
+          onMove={moveDates}
+          onKeepBoth={keepBothDates}
         />
       )}
 

@@ -52,6 +52,7 @@ export interface OnboardingContextType {
   setLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
   setUploadComplete: (results: ExtractionResult) => void;
+  answerMoves: (asked: ExtractionResult, answered: ExtractionResult) => void;
   setUploading: (uploading: boolean) => void;
   completeOnboarding: () => Promise<void>;
   requestExit: () => void;

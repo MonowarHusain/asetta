@@ -72,6 +72,10 @@ export function OnboardingProvider({
     dispatch({ type: "SET_UPLOAD_COMPLETE", payload: results });
   }, []);
 
+  const answerMoves = useCallback((asked: ExtractionResult, answered: ExtractionResult) => {
+    dispatch({ type: "ANSWER_MOVES", payload: { asked, answered } });
+  }, []);
+
   const setUploading = useCallback((uploading: boolean) => {
     dispatch({ type: "SET_UPLOADING", payload: uploading });
   }, []);
@@ -143,6 +147,7 @@ export function OnboardingProvider({
     setLoading,
     setError,
     setUploadComplete,
+    answerMoves,
     setUploading,
     completeOnboarding,
     requestExit,

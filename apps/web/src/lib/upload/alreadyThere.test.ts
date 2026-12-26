@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alreadyThereText, newAssessments } from "./alreadyThere";
+import { alreadyThereText, newAssessments, uploadSummary } from "./alreadyThere";
 import { normalizeExtractedAssessment } from "./normalize";
 
 const UPLOAD_DAY = "2026-10-15";
@@ -37,7 +37,7 @@ describe("newAssessments", () => {
     expect(newAssessments(outline, saved)).toEqual([]);
   });
 
-  it("keeps only what an updated outline adds or moves", () => {
+  it("adds an assessment found on another date, which the result then asks about", () => {
     const saved = [found("Assignment 1", "2026-10-20"), found("Midterm", "2026-11-02")];
     const updated = [
       found("Assignment 1", "2026-10-20"),
@@ -133,5 +133,21 @@ describe("alreadyThereText", () => {
       expect(text).toContain("already in this semester");
       expect(text).toContain("nothing was added");
     }
+  });
+});
+
+describe("uploadSummary", () => {
+  it("says what was added and what was already there", () => {
+    const text = uploadSummary({ processedFiles: 2, totalAssessments: 3, alreadyThere: 4 });
+    expect(text).toContain("2 files");
+    expect(text).toContain("3 assessments");
+    expect(text).toContain("4 of the assessments");
+  });
+
+  it("leaves out the added count when nothing was new", () => {
+    const text = uploadSummary({ processedFiles: 1, totalAssessments: 0, alreadyThere: 5 });
+    expect(text).toContain("1 file");
+    expect(text).not.toContain("added 0");
+    expect(text).toContain("nothing was added");
   });
 });
