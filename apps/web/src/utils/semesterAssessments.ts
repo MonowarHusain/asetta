@@ -88,7 +88,7 @@ export function sortByDueDate(assessments: readonly Assessment[]): Assessment[] 
 }
 
 /** The semester's course names, each once, sorted. */
-export function courseNames(assessments: Assessment[]): string[] {
+export function courseNames(assessments: readonly Assessment[]): string[] {
   return Array.from(new Set(assessments.map((a) => a.courseName))).sort();
 }
 

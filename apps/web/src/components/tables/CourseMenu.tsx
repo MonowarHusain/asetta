@@ -22,6 +22,7 @@ const CourseMenu = ({ courseName, disabled, onEdit }: CourseMenuProps) => (
         variant="ghost"
         size="icon-sm"
         className="text-muted-foreground"
+        data-course-menu={courseName}
         disabled={disabled}
         aria-label={`More actions for ${courseName}`}
       >
