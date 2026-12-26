@@ -7,6 +7,7 @@ import {
   dueInstant,
   dueReminders,
   nextReminderRun,
+  recordCoversDueDate,
   reminderDueDates,
   reminderRecordId,
   resolveTimeZone,
@@ -273,10 +274,22 @@ describe("dueReminders", () => {
     });
   });
 
-  describe("catch-up limit", () => {
-    it("sends nothing once the reminder day is more than two days back", () => {
+  describe("after the reminder day", () => {
+    it("sends for work added after its reminder day, on every day until it is due", () => {
+      // 7 days before, due Oct 16: noon Toronto on Oct 12 through Oct 16
+      const work = [assessment({ dueDate: "2026-10-16" })];
+      for (const day of [12, 13, 14, 15, 16]) {
+        expect(run("America/Toronto", utc(10, day, 16), work, { daysBefore: 7 })).toEqual([
+          expect.objectContaining({ targetDay: "2026-10-09", daysUntilDue: 16 - day }),
+        ]);
+      }
+    });
+
+    it("still sends on the due date before the due time, more than two days past the reminder day", () => {
       // Oct 15, 09:35 EDT: the Oct 12 reminder was never sent, and it is still before the due time
-      expect(run("America/Toronto", utc(10, 15, 13, 35), [assessment()])).toEqual([]);
+      expect(run("America/Toronto", utc(10, 15, 13, 35), [assessment()])).toEqual([
+        expect.objectContaining({ targetDay: "2026-10-12", daysUntilDue: 0 }),
+      ]);
     });
 
     it("still catches up a reminder from two days back", () => {
@@ -285,36 +298,62 @@ describe("dueReminders", () => {
         expect.objectContaining({ targetDay: "2026-10-12", daysUntilDue: 1 }),
       ]);
     });
+
+    it("returns late work due today before its due time, and not after", () => {
+      const work = [assessment({ dueDate: "2026-10-15", dueTime: "14:00" })];
+      // Oct 15, 13:59 EDT and 14:00 EDT
+      expect(run("America/Toronto", utc(10, 15, 17, 59), work, { daysBefore: 7 })).toEqual([
+        expect.objectContaining({ targetDay: "2026-10-08", daysUntilDue: 0 }),
+      ]);
+      expect(run("America/Toronto", utc(10, 15, 18, 0), work, { daysBefore: 7 })).toEqual([]);
+    });
+
+    it("skips late work that is Missed, needs review, or Submitted when opted out", () => {
+      // Oct 14, 12:00 EDT; due Oct 15 with 7 days before
+      const now = utc(10, 14, 16);
+      expect(
+        run("America/Toronto", now, [assessment({ status: "Missed" })], { daysBefore: 7 }),
+      ).toEqual([]);
+      expect(
+        run("America/Toronto", now, [assessment({ needsReview: true })], { daysBefore: 7 }),
+      ).toEqual([]);
+      expect(
+        run("America/Toronto", now, [assessment({ status: "Submitted" })], {
+          daysBefore: 7,
+          notifySubmitted: false,
+        }),
+      ).toEqual([]);
+    });
   });
 });
 
 describe("reminderDueDates", () => {
   it.each([
-    // Oct 12, 09:35 EDT: reminder days Oct 10 to 12, so due Oct 13 to 15
-    ["Toronto", "America/Toronto", utc(10, 12, 13, 35), 3, "2026-10-13", "2026-10-15"],
+    // Oct 12, 09:35 EDT: today through 3 days on, so due Oct 12 to 15
+    ["Toronto", "America/Toronto", utc(10, 12, 13, 35), 3, "2026-10-12", "2026-10-15"],
     // Oct 12, 09:35 NZDT, still Oct 11 in UTC
-    ["Auckland", "Pacific/Auckland", utc(10, 11, 20, 35), 3, "2026-10-13", "2026-10-15"],
+    ["Auckland", "Pacific/Auckland", utc(10, 11, 20, 35), 3, "2026-10-12", "2026-10-15"],
     // Oct 12, 00:05 IST, still Oct 11 in UTC
     [
       "Kolkata just after midnight",
       "Asia/Kolkata",
       utc(10, 11, 18, 35),
       3,
-      "2026-10-13",
+      "2026-10-12",
       "2026-10-15",
     ],
     // Oct 11, 23:30 EDT, already Oct 12 in UTC
-    ["Toronto late evening", "America/Toronto", utc(10, 12, 3, 30), 3, "2026-10-12", "2026-10-14"],
-    ["one day before", "UTC", utc(10, 12, 9, 35), 1, "2026-10-11", "2026-10-13"],
+    ["Toronto late evening", "America/Toronto", utc(10, 12, 3, 30), 3, "2026-10-11", "2026-10-14"],
+    ["one day before", "UTC", utc(10, 12, 9, 35), 1, "2026-10-12", "2026-10-13"],
     [
       "30 days before, across a month end",
       "UTC",
       utc(10, 12, 9, 35),
       30,
-      "2026-11-09",
+      "2026-10-12",
       "2026-11-11",
     ],
-    ["across a year end", "UTC", utc(12, 30, 9, 35), 7, "2027-01-04", "2027-01-06"],
+    ["across a year end", "UTC", utc(12, 30, 9, 35), 7, "2026-12-30", "2027-01-06"],
   ])(
     "gives the due dates a reminder can come from: %s",
     (_case, zone, now, daysBefore, from, to) => {
@@ -324,48 +363,117 @@ describe("reminderDueDates", () => {
 
   it("holds every due date dueReminders can send, in any zone, across both DST weekends", () => {
     let sent = 0;
+    const outside: string[] = [];
     for (const zone of ["America/Toronto", "Pacific/Auckland", "Asia/Kolkata", "UTC"]) {
       for (const start of [utc(3, 6, 0), utc(10, 30, 0)]) {
         // Every 3 hours for 4 days
         for (let step = 0; step < 32; step++) {
           const now = new Date(start.getTime() + step * 3 * 60 * 60 * 1000);
           for (const daysBefore of [1, 2, 3, 7, 30]) {
-            // Due dates from 2 days before the range to 2 days after it, at three times of day
-            const assessments: ReminderAssessment[] = [];
-            let dueDate = shiftDay(now.toISOString().slice(0, 10), daysBefore - 5);
-            for (let day = 0; day < 9; day++, dueDate = shiftDay(dueDate, 1)) {
-              for (const dueTime of ["00:00", "09:00", "23:59"]) {
-                assessments.push(assessment({ id: `${dueDate}T${dueTime}`, dueDate, dueTime }));
-              }
-            }
             const { from, to } = reminderDueDates(zone, now, daysBefore);
+            // Due dates within 2 days of either end: one between the ends is in the range whatever is
+            // sent. At 23:59, which gets a reminder whenever an earlier time that day does
+            const dueDates = new Set(
+              [from, to].flatMap((end) => [-2, -1, 0, 1, 2].map((days) => shiftDay(end, days))),
+            );
+            const assessments = [...dueDates].map((dueDate) =>
+              assessment({ id: dueDate, dueDate, dueTime: "23:59" }),
+            );
             for (const reminder of run(zone, now, assessments, { daysBefore })) {
               sent++;
-              expect(reminder.dueDate >= from && reminder.dueDate <= to, reminder.dueDate).toBe(
-                true,
-              );
+              if (reminder.dueDate < from || reminder.dueDate > to) {
+                outside.push(`${reminder.dueDate} in ${zone} at ${now.toISOString()}`);
+              }
             }
           }
         }
       }
     }
+    expect(outside).toEqual([]);
     expect(sent).toBeGreaterThan(1000); // the check above really ran
   });
 
-  it("holds nothing extra: after 9:30 every date in it has a reminder (2 days or more)", () => {
+  it("holds nothing extra: after 9:30 every date in it has a reminder", () => {
     // Oct 12, 09:35 EDT
     const now = utc(10, 12, 13, 35);
-    for (const daysBefore of [2, 3, 7, 30]) {
+    for (const daysBefore of [1, 2, 3, 7, 30]) {
       const { from, to } = reminderDueDates("America/Toronto", now, daysBefore);
       const inRange: ReminderAssessment[] = [];
       for (let day = from; day <= to; day = shiftDay(day, 1)) {
         inRange.push(assessment({ id: day, dueDate: day }));
       }
-      expect(inRange).toHaveLength(3);
+      expect(inRange).toHaveLength(daysBefore + 1);
       expect(ids(run("America/Toronto", now, inRange, { daysBefore }))).toEqual(
         inRange.map((a) => a.id),
       );
     }
+  });
+});
+
+describe("recordCoversDueDate", () => {
+  it("matches an equal dueDate and rejects a different one", () => {
+    expect(recordCoversDueDate({ dueDate: "2026-10-15" }, "2026-10-15")).toBe(true);
+    expect(recordCoversDueDate({ dueDate: "2026-10-15" }, "2026-10-16")).toBe(false);
+  });
+
+  it.each([
+    ["offset 0", "2026-10-15", true],
+    ["offset 1", "2026-10-16", true],
+    ["offset 2", "2026-10-17", true],
+    ["offset -1", "2026-10-14", false],
+    ["offset 3", "2026-10-18", false],
+  ])("handles an undated record at %s", (_label, dueDate, expected) => {
+    expect(recordCoversDueDate({ targetDay: "2026-10-12", daysUntilDue: 3 }, dueDate)).toBe(
+      expected,
+    );
+  });
+
+  it("lets dueDate win over the undated fields", () => {
+    expect(
+      recordCoversDueDate(
+        { dueDate: "2026-10-20", targetDay: "2026-10-12", daysUntilDue: 3 },
+        "2026-10-15",
+      ),
+    ).toBe(false);
+    expect(
+      recordCoversDueDate(
+        { dueDate: "2026-10-15", targetDay: "2026-10-01", daysUntilDue: 1 },
+        "2026-10-15",
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    [{}],
+    [{ dueDate: "" }],
+    [{ targetDay: "2026-10-12" }],
+    [{ daysUntilDue: 3 }],
+    [{ targetDay: "2026-02-30", daysUntilDue: 3 }],
+    [{ targetDay: "2026-10-12", daysUntilDue: 1.5 }],
+    [{ targetDay: "2026-10-12", daysUntilDue: "3" }],
+  ])("returns false for missing or malformed fields: %j", (record) => {
+    expect(recordCoversDueDate(record, "2026-10-15")).toBe(false);
+  });
+});
+
+describe("reminderRecordId", () => {
+  const sample = {
+    assessmentId: "a1",
+    targetDay: "2026-10-09",
+    daysUntilDue: 1,
+    dueDate: "2026-10-10",
+    dueTime: "23:59",
+  };
+
+  it("builds the plain ID when untaken", () => {
+    expect(reminderRecordId("u1", sample)).toBe("u1_a1_2026-10-09");
+    expect(reminderRecordId("u1", sample, new Set(["u1_a1_2026-10-08"]))).toBe("u1_a1_2026-10-09");
+  });
+
+  it("appends the due date when the base ID is already taken", () => {
+    expect(reminderRecordId("u1", sample, new Set(["u1_a1_2026-10-09"]))).toBe(
+      "u1_a1_2026-10-09_2026-10-10",
+    );
   });
 });
 

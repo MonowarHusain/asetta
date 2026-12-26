@@ -71,6 +71,42 @@ export function claimDecision(record: ReminderRecord | undefined, now: Date): Cl
   return { claim: true, attempt: attempts + 1 };
 }
 
+const BLOCK_PRIORITY: Record<Extract<ClaimDecision, { claim: false }>["reason"], number> = {
+  sent: 0,
+  sending: 1,
+  capped: 2,
+  waiting: 3,
+};
+
+/**
+ * Settles several records covering one reminder (a timing change can leave more than one). Any
+ * record that blocks sending wins, in priority order; otherwise the record with the most attempts
+ * is reused so its tries carry on.
+ */
+export function claimFromRecords<T extends ReminderRecord>(
+  records: T[],
+  now: Date,
+): { decision: ClaimDecision; record?: T } {
+  if (records.length === 0) return { decision: claimDecision(undefined, now) };
+
+  let block: Extract<ClaimDecision, { claim: false }> | undefined;
+  let best: { decision: Extract<ClaimDecision, { claim: true }>; record: T } | undefined;
+
+  for (const record of records) {
+    const decision = claimDecision(record, now);
+    if (!decision.claim) {
+      if (!block || BLOCK_PRIORITY[decision.reason] < BLOCK_PRIORITY[block.reason]) {
+        block = decision;
+      }
+    } else if (!best || decision.attempt > best.decision.attempt) {
+      best = { decision, record };
+    }
+  }
+
+  if (block) return { decision: block };
+  return best!;
+}
+
 /** The `cronRuns` doc ID: the run's UTC calendar day, so every run of a day shares one doc. */
 export function cronRunId(startedAt: Date): string {
   return startedAt.toISOString().slice(0, 10);
