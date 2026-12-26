@@ -37,6 +37,15 @@ export function userDocErrorKind(error: unknown): UserDocError {
   return code === "unavailable" ? "offline" : "failed";
 }
 
+/**
+ * Whether a cached user doc can be reported before the server answers. An unfinished doc might
+ * have been finished on another device, so reporting it early would send the student back to
+ * onboarding.
+ */
+export function canUseCachedUserDoc(data: DocumentData | undefined): boolean {
+  return data?.hasCompletedOnboarding === true;
+}
+
 /** Onboarding status from the user doc's data; `undefined` is a doc that doesn't exist yet. */
 export function onboardingStatusFromUserDoc(data: DocumentData | undefined): OnboardingStatus {
   if (!data) {

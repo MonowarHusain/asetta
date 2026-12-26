@@ -3,24 +3,52 @@ import {
   isSemesterNameTaken,
   missingSemesterFallback,
   newSemesterPath,
-  semestersUnread,
+  semesterListState,
 } from "./semesterList";
 
-describe("semestersUnread", () => {
-  it("treats an empty cache snapshot before the server answers as unread", () => {
-    expect(semestersUnread({ empty: true, fromCache: true, serverAnswered: false })).toBe(true);
+describe("semesterListState", () => {
+  it("keeps an empty cache list loading, then fails once out of reach", () => {
+    expect(semesterListState({ ids: [], isUnconfirmed: true, isOutOfReach: false })).toBe(
+      "loading",
+    );
+    expect(semesterListState({ ids: [], isUnconfirmed: true, isOutOfReach: true })).toBe("failed");
   });
 
-  it("is false when the server confirms the list is empty", () => {
-    expect(semestersUnread({ empty: true, fromCache: false, serverAnswered: true })).toBe(false);
+  it("is ready when the server confirms an empty list", () => {
+    expect(semesterListState({ ids: [], isUnconfirmed: false, isOutOfReach: false })).toBe("ready");
   });
 
-  it("is false when the cache already holds semesters", () => {
-    expect(semestersUnread({ empty: false, fromCache: true, serverAnswered: false })).toBe(false);
+  it("keeps a list missing the URL's semester loading, then ready out of reach", () => {
+    expect(
+      semesterListState({
+        ids: ["fall"],
+        isUnconfirmed: true,
+        isOutOfReach: false,
+        urlSemesterId: "winter",
+      }),
+    ).toBe("loading");
+    expect(
+      semesterListState({
+        ids: ["fall"],
+        isUnconfirmed: true,
+        isOutOfReach: true,
+        urlSemesterId: "winter",
+      }),
+    ).toBe("ready");
   });
 
-  it("stays false if the connection drops after the server confirmed an empty list", () => {
-    expect(semestersUnread({ empty: true, fromCache: true, serverAnswered: true })).toBe(false);
+  it("is ready at once when the list already holds the URL's semester or none is named", () => {
+    expect(
+      semesterListState({
+        ids: ["fall", "winter"],
+        isUnconfirmed: true,
+        isOutOfReach: false,
+        urlSemesterId: "winter",
+      }),
+    ).toBe("ready");
+    expect(semesterListState({ ids: ["fall"], isUnconfirmed: true, isOutOfReach: false })).toBe(
+      "ready",
+    );
   });
 });
 

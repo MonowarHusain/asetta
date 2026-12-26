@@ -5,7 +5,8 @@ import { db } from "../lib/firestore";
 import { Semester } from "@/types/semester";
 import { getLastSemesterId, rememberSemester } from "@/utils/lastSemester";
 import { semesterFromDoc, semesterToOpen, sortSemesters } from "@/utils/semesterOrder";
-import { semestersUnread } from "@/utils/semesterList";
+import { semesterListState } from "@/utils/semesterList";
+import { whenOutOfReach } from "./connection";
 
 /**
  * Live semester list for the user, in the switcher's order (`sortSemesters`, which also lists
@@ -18,16 +19,36 @@ import { semestersUnread } from "@/utils/semesterList";
 export function useSemesters(user: User | null, forceSemesterId?: string) {
   const [semesters, setSemesters] = useState<Semester[]>([]);
   // The list's last answer and whose it is, so signing in counts as loading until the first one
-  const [answer, setAnswer] = useState<{ uid: string; failed: boolean } | null>(null);
+  const [answer, setAnswer] = useState<{
+    uid: string;
+    isUnconfirmed: boolean;
+    listenerFailed: boolean;
+  } | null>(null);
+  const [outOfReachUid, setOutOfReachUid] = useState<string | null>(null);
   const current = user && answer?.uid === user.uid ? answer : null;
-  const isLoading = user !== null && current === null;
+  const isOutOfReach = user !== null && outOfReachUid === user.uid;
+  const listState = current
+    ? semesterListState({
+        ids: semesters.map((sem) => sem.id),
+        isUnconfirmed: current.isUnconfirmed,
+        isOutOfReach,
+        urlSemesterId: forceSemesterId,
+      })
+    : null;
+  const isLoading = user !== null && (listState === null || listState === "loading");
   // A listener that stops later leaves the semesters it had, and those still show
-  const failed = current?.failed === true && semesters.length === 0;
+  const failed =
+    listState === "failed" || (current?.listenerFailed === true && semesters.length === 0);
 
   if (!user && semesters.length > 0) setSemesters([]);
 
   useEffect(() => {
     if (!user) return;
+
+    const controller = new AbortController();
+    void whenOutOfReach(controller.signal).then(() => {
+      if (!controller.signal.aborted) setOutOfReachUid(user.uid);
+    });
 
     const semColRef = collection(db, "users", user.uid, "semesters");
     let serverAnswered = false;
@@ -37,27 +58,32 @@ export function useSemesters(user: User | null, forceSemesterId?: string) {
       semColRef,
       { includeMetadataChanges: true },
       (snapshot) => {
-        if (!snapshot.metadata.fromCache) serverAnswered = true;
+        if (!snapshot.metadata.fromCache) {
+          serverAnswered = true;
+          controller.abort();
+        }
         const sorted = sortSemesters(
           snapshot.docs.map((docSnap) => semesterFromDoc(docSnap.id, docSnap.data())),
         );
         setSemesters(sorted.map(({ id, name, createdAt }) => ({ id, name, createdAt })));
         setAnswer({
           uid: user.uid,
-          failed: semestersUnread({
-            empty: snapshot.empty,
-            fromCache: snapshot.metadata.fromCache,
-            serverAnswered,
-          }),
+          isUnconfirmed: snapshot.metadata.fromCache && !serverAnswered,
+          listenerFailed: false,
         });
       },
       (error) => {
+        controller.abort();
         console.error("Error listening to semesters:", error);
-        setAnswer({ uid: user.uid, failed: true });
+        setAnswer({ uid: user.uid, isUnconfirmed: false, listenerFailed: true });
       },
     );
 
-    return () => unsubscribe();
+    return () => {
+      controller.abort();
+      unsubscribe();
+      setOutOfReachUid(null);
+    };
   }, [user]);
 
   const uid = user?.uid ?? null;

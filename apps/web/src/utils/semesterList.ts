@@ -1,19 +1,26 @@
 import type { TabType } from "../contexts/TabContext";
 import { semesterToOpen, type SemesterSortFields } from "./semesterOrder";
 
-interface SemesterListRead {
-  empty: boolean;
-  fromCache: boolean;
-  /** The server has answered this listener at least once. */
-  serverAnswered: boolean;
-}
+export type SemesterListState = "loading" | "failed" | "ready";
 
 /**
- * Whether an empty list only means it couldn't be read. Offline, Firestore answers from its cache,
- * which is empty on a new page, so only the server can say there are no semesters.
+ * Whether a semester list read is ready to show, still waiting for the server, or failed.
+ * An empty or partial cache answer waits until the server confirms or is out of reach.
  */
-export const semestersUnread = ({ empty, fromCache, serverAnswered }: SemesterListRead): boolean =>
-  empty && fromCache && !serverAnswered;
+export function semesterListState(read: {
+  ids: readonly string[];
+  /** Only the cache has answered so far. */
+  isUnconfirmed: boolean;
+  isOutOfReach: boolean;
+  urlSemesterId?: string;
+}): SemesterListState {
+  if (!read.isUnconfirmed) return "ready";
+  if (read.ids.length === 0) return read.isOutOfReach ? "failed" : "loading";
+  if (read.urlSemesterId && !read.ids.includes(read.urlSemesterId)) {
+    return read.isOutOfReach ? "ready" : "loading";
+  }
+  return "ready";
+}
 
 /** Where a new semester opens: still on Add for a student who was about to upload, else Overview. */
 export const newSemesterPath = (semesterId: string, tab: TabType): string =>

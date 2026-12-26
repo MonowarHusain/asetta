@@ -2,21 +2,24 @@ import { User, signOut } from "firebase/auth";
 import {
   DocumentSnapshot,
   onSnapshot,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Unsubscribe,
 } from "firebase/firestore";
 import { auth } from "../lib/firebase";
-import { getUserDocRef } from "../lib/firestore";
+import { db, getUserDocRef } from "../lib/firestore";
 import { devError } from "../utils/devLog";
 import { browserTimeZone } from "../utils/timeZone";
 import {
+  canUseCachedUserDoc,
   isSameUserDocUpdate,
   lastLoginToWrite,
   timeZoneToWrite,
   userDocErrorKind,
   UserDocUpdate,
 } from "../utils/userDoc";
+import { whenOutOfReach } from "./connection";
 
 /**
  * The user doc's Firestore side, loaded by useUserDoc with `import()` once someone is signed in,
@@ -54,18 +57,25 @@ async function bootstrapUserDoc(user: User, snapshot: DocumentSnapshot): Promise
   if (!snapshot.exists()) {
     // firestore.rules caps displayName at 200 characters; a longer Auth name would fail the create
     const displayName = (user.displayName || user.email?.split("@")[0] || "User").slice(0, 200);
-    await setDoc(snapshot.ref, {
-      displayName,
-      email: user.email || "",
-      institution: "",
-      createdAt: now,
-      lastLogin: now,
-      ...(timeZone ? { timeZone } : {}),
-      nextReminderAt: serverTimestamp(),
+    // A transaction is never kept offline, so a slow or late sign-in can't overwrite a doc created
+    // on another device in the meantime
+    const created = await runTransaction(db, async (transaction) => {
+      const existing = await transaction.get(snapshot.ref);
+      if (existing.exists()) return false;
+      transaction.set(snapshot.ref, {
+        displayName,
+        email: user.email || "",
+        institution: "",
+        createdAt: now,
+        lastLogin: now,
+        ...(timeZone ? { timeZone } : {}),
+        nextReminderAt: serverTimestamp(),
+      });
+      return true;
     });
     // Every new user doc (email and Google sign-ups alike) requests the welcome email.
     // Not awaited: sign-in shouldn't wait on the mail server.
-    void requestWelcomeEmail(user, displayName);
+    if (created) void requestWelcomeEmail(user, displayName);
     return;
   }
 
@@ -98,6 +108,10 @@ export function listenToUserDoc(
   let createFailed = false;
   let existed = false;
   let reported: UserDocUpdate | null = null;
+  let heldOffline = false;
+  let outOfReach = false;
+
+  const controller = new AbortController();
 
   // Each save is reported twice, and so are going offline and coming back
   const report = (update: UserDocUpdate) => {
@@ -106,20 +120,41 @@ export function listenToUserDoc(
     onUpdate(update);
   };
 
+  void whenOutOfReach(controller.signal).then(() => {
+    if (controller.signal.aborted) return;
+    outOfReach = true;
+    if (heldOffline) {
+      report({ data: undefined, error: "offline" });
+    }
+  });
+
   // Metadata changes too, so the server confirming what the cache showed still counts as its
   // first answer
-  return onSnapshot(
+  const unsubscribe = onSnapshot(
     getUserDocRef(user.uid),
     { includeMetadataChanges: true },
     (snapshot) => {
       if (createFailed) return;
       const fromServer = !snapshot.metadata.fromCache;
-      if (fromServer && snapshot.exists()) existed = true;
+      if (fromServer) {
+        heldOffline = false;
+        controller.abort();
+      }
+      // Before the sign-in writes run, a cached doc can only come from an earlier visit; after
+      // them it could be our own unconfirmed create, which must not count as an existing account
+      if (snapshot.exists() && (fromServer || !bootstrapped)) existed = true;
       // The doc the server had is gone: the account was deleted, here or on another device. Its
       // token still works for up to an hour, and a save in that time would make a new doc for an
       // account that no longer exists, so this session ends now.
       if (fromServer && existed && !snapshot.exists()) {
         signOut(auth).catch(() => {});
+        return;
+      }
+      if (!fromServer && !bootstrapped && !canUseCachedUserDoc(snapshot.data())) {
+        heldOffline = true;
+        if (outOfReach) {
+          report({ data: undefined, error: "offline" });
+        }
         return;
       }
       if (!fromServer && !snapshot.exists()) {
@@ -140,8 +175,15 @@ export function listenToUserDoc(
       });
     },
     (error) => {
+      heldOffline = false;
+      controller.abort();
       console.error("Could not load the user doc:", error);
       report({ data: undefined, error: userDocErrorKind(error) });
     },
   );
+
+  return () => {
+    controller.abort();
+    unsubscribe();
+  };
 }

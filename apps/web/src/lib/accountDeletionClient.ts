@@ -6,9 +6,9 @@ import {
   signOut,
   type User,
 } from "firebase/auth";
+import { leavePage, setPathAfterSignOut } from "./deviceData";
 import { auth } from "./firebase";
 import { RECENT_SIGN_IN_REQUIRED } from "../constants/accountDeletion";
-import { forgetLastSemester } from "../utils/lastSemester";
 
 /**
  * The client side of deleting an account: confirming it's the account holder, asking the server
@@ -35,6 +35,8 @@ export type DeleteAccountResult = "deleted" | "sign-in-again" | "failed";
 
 /** Asks the server to delete the account, with a token from the sign-in just made. */
 export async function requestAccountDeletion(user: User): Promise<DeleteAccountResult> {
+  // The server deletes the user doc first, so the listener can end the session before this answers
+  setPathAfterSignOut("/");
   try {
     const token = await user.getIdToken(true);
     const response = await fetch("/api/account/delete", {
@@ -44,19 +46,22 @@ export async function requestAccountDeletion(user: User): Promise<DeleteAccountR
     if (response.ok) return "deleted";
     const body: unknown = await response.json().catch(() => null);
     const error = typeof body === "object" && body !== null && "error" in body ? body.error : null;
+    setPathAfterSignOut("/login");
     return error === RECENT_SIGN_IN_REQUIRED ? "sign-in-again" : "failed";
   } catch {
+    setPathAfterSignOut("/login");
     return "failed";
   }
 }
 
 /**
- * Leaves after the deletion: forgets the remembered semester in this browser, signs out on this
- * device, then a full load of `/`, which a production build sends to the marketing site. A full
- * load, not the router, so nothing of the old session stays in memory.
+ * Ends the session after the deletion. `AuthContext` clears this browser and loads `/`, which a
+ * production build sends to the marketing site; if signing out throws, `leavePage` does it.
  */
-export async function leaveDeletedAccount(uid: string): Promise<void> {
-  forgetLastSemester(uid);
-  await signOut(auth).catch(() => {});
-  window.location.replace("/");
+export async function leaveDeletedAccount(): Promise<void> {
+  try {
+    await signOut(auth);
+  } catch {
+    await leavePage(true);
+  }
 }

@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react";
-import { useRouter } from "next/router";
 import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { SemesterTabsProps } from "@/types/course";
@@ -26,7 +25,6 @@ interface AppShellProps extends NavigationProps {
  */
 const AppShell = ({ activeTab, onSelectTab, semester, courses, children }: AppShellProps) => {
   const { logout } = useAuth();
-  const router = useRouter();
   const inDashboard = activeTab !== null;
   // Pages show a loading screen first, so this only ever runs in the browser
   const [isCollapsed, setIsCollapsed] = useState(() =>
@@ -36,11 +34,6 @@ const AppShell = ({ activeTab, onSelectTab, semester, courses, children }: AppSh
   const handleToggleSidebar = () => {
     setToLocalStorage("sidebarCollapsed", !isCollapsed);
     setIsCollapsed(!isCollapsed);
-  };
-
-  const handleLogout = async () => {
-    await logout();
-    router.replace("/login");
   };
 
   return (
@@ -57,7 +50,7 @@ const AppShell = ({ activeTab, onSelectTab, semester, courses, children }: AppSh
         onSelectTab={onSelectTab}
         semester={semester}
         courses={courses}
-        onLogout={handleLogout}
+        onLogout={logout}
         isCollapsed={isCollapsed}
         onToggle={handleToggleSidebar}
       />
@@ -76,7 +69,7 @@ const AppShell = ({ activeTab, onSelectTab, semester, courses, children }: AppSh
             <Plus aria-hidden />
           </Button>
         )}
-        <UserMenu semesterId={semester.activeSemester?.id} onLogout={handleLogout} />
+        <UserMenu semesterId={semester.activeSemester?.id} onLogout={logout} />
       </header>
 
       <div className="pl-safe pr-safe min-w-0 flex-1 pt-4 pb-24 lg:p-4">{children}</div>

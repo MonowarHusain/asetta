@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { timestamp } from "@/test/firestore";
 import {
+  canUseCachedUserDoc,
   DEFAULT_DISPLAY_PREFERENCES,
   displayPreferencesFromUserDoc,
   isSameUserDocUpdate,
@@ -297,6 +298,15 @@ describe("userDocErrorKind", () => {
       expect(userDocErrorKind(error)).toBe("failed");
     },
   );
+});
+
+describe("canUseCachedUserDoc", () => {
+  it("is false for a missing doc and an unfinished one, true for a finished one", () => {
+    expect(canUseCachedUserDoc(undefined)).toBe(false);
+    expect(canUseCachedUserDoc({})).toBe(false);
+    expect(canUseCachedUserDoc({ hasCompletedOnboarding: false })).toBe(false);
+    expect(canUseCachedUserDoc({ hasCompletedOnboarding: true })).toBe(true);
+  });
 });
 
 describe("timeZoneToWrite", () => {
