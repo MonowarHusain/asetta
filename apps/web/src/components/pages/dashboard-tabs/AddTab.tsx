@@ -1,13 +1,13 @@
 import { memo } from "react";
 import { Plus } from "lucide-react";
-import { TabComponentProps } from "../../../types/dashboard";
+import type { DashboardData } from "../../../types/dashboard";
 import AddAssessmentForm from "../../forms/AddAssessmentForm";
 import UploadForm from "../../forms/UploadForm";
 import { Button } from "../../ui/button";
 import EmptyState from "../../ui/EmptyState";
 import PanelHeader from "../../ui/PanelHeader";
 
-const AddTab = memo(function AddTab({ data, urlSemesterId }: TabComponentProps) {
+const AddTab = memo(function AddTab({ data }: { data: DashboardData }) {
   const { selectedSemesterId, availableCourses, courseColors, openSemesters } = data;
 
   return (
@@ -43,11 +43,6 @@ const AddTab = memo(function AddTab({ data, urlSemesterId }: TabComponentProps) 
             </section>
           </div>
         </div>
-      ) : urlSemesterId ? (
-        <EmptyState
-          title="Semester not found"
-          description="Check the URL or head back to your dashboard."
-        />
       ) : (
         <EmptyState
           title="No semesters yet"

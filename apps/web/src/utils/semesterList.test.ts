@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isSemesterNameTaken, newSemesterPath, semestersUnread } from "./semesterList";
+import {
+  isSemesterNameTaken,
+  missingSemesterFallback,
+  newSemesterPath,
+  semestersUnread,
+} from "./semesterList";
 
 describe("semestersUnread", () => {
   it("treats an empty cache snapshot before the server answers as unread", () => {
@@ -62,5 +67,33 @@ describe("isSemesterNameTaken", () => {
         "Fall 2026",
       ),
     ).toBe(false);
+  });
+});
+
+describe("missingSemesterFallback", () => {
+  const semesters = [
+    { id: "winter", name: "Winter 2026", createdAt: new Date(2026, 0, 5) },
+    { id: "fall", name: "Fall 2026", createdAt: new Date(2026, 8, 1) },
+  ];
+
+  it("is null when the URL names no semester", () => {
+    expect(missingSemesterFallback(semesters, undefined, "winter")).toBeNull();
+  });
+
+  it("is null when the URL names a semester in the list", () => {
+    expect(missingSemesterFallback(semesters, "fall", "winter")).toBeNull();
+  });
+
+  it("is null when the account has no semesters at all", () => {
+    expect(missingSemesterFallback([], "deleted", "deleted")).toBeNull();
+  });
+
+  it("returns the last opened semester when the URL's semester is missing", () => {
+    expect(missingSemesterFallback(semesters, "deleted", "winter")).toEqual(semesters[0]);
+  });
+
+  it("falls back to the newest semester when the last opened one is also missing or unset", () => {
+    expect(missingSemesterFallback(semesters, "deleted", "deleted")).toEqual(semesters[1]);
+    expect(missingSemesterFallback(semesters, "deleted", null)).toEqual(semesters[1]);
   });
 });

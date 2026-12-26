@@ -1,12 +1,15 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useRouter } from "next/router";
 import Head from "next/head";
 import dynamic, { type DynamicOptionsLoadingProps } from "next/dynamic";
 import { CircleAlert } from "lucide-react";
+import { useAuth } from "../../contexts/AuthContext";
 import { useDashboardData } from "../../contexts/DashboardDataContext";
 import { useTab, TabType } from "../../contexts/TabContext";
 import type { DashboardData } from "../../types/dashboard";
 import type { PageWithLayout } from "../../types/page";
+import { getLastSemesterId } from "../../utils/lastSemester";
+import { missingSemesterFallback } from "../../utils/semesterList";
 import { getDashboardLayout } from "../layout/DashboardLayout";
 import DashboardPanel, { PanelHold, PanelLoading } from "../layout/DashboardPanel";
 import { useTableSettings } from "../tables/assessments/useTableSettings";
@@ -47,6 +50,25 @@ const SemestersError = () => (
   </div>
 );
 
+/** In place of every tab: a link to a deleted semester shouldn't look like an empty one. */
+const SemesterNotFound = ({
+  semesterName,
+  onOpen,
+}: {
+  semesterName: string;
+  onOpen: () => void;
+}) => (
+  <EmptyState
+    title="Semester not found"
+    description="It may have been deleted, or the link is wrong."
+    action={
+      <Button type="button" onClick={onOpen}>
+        Open {semesterName}
+      </Button>
+    }
+  />
+);
+
 // The tabs render only after the client has the user's data, never on the server. (next/dynamic
 // needs its options as a literal in each call.)
 const OverviewTab = dynamic(TAB_LOADERS.overview, { ssr: false, loading: TabLoading });
@@ -55,13 +77,7 @@ const AssessmentsTab = dynamic(TAB_LOADERS.assessments, { ssr: false, loading: T
 const CalendarTab = dynamic(TAB_LOADERS.calendar, { ssr: false, loading: TabLoading });
 const AddTab = dynamic(TAB_LOADERS.add, { ssr: false, loading: TabLoading });
 
-const DashboardTabs = ({
-  data,
-  urlSemesterId,
-}: {
-  data: DashboardData;
-  urlSemesterId?: string;
-}) => {
+const DashboardTabs = ({ data }: { data: DashboardData }) => {
   const { activeTab } = useTab();
   const settings = useTableSettings(data.stats.needsReview);
 
@@ -84,7 +100,7 @@ const DashboardTabs = ({
       </div>
 
       <div style={{ display: activeTab === "add" ? "block" : "none" }}>
-        <AddTab data={data} urlSemesterId={urlSemesterId} />
+        <AddTab data={data} />
       </div>
     </div>
   );
@@ -95,8 +111,10 @@ const DashboardTabs = ({
  * (switching semester after a tab click) keeps it mounted instead of building the page again.
  */
 const UnifiedDashboardPage: PageWithLayout = () => {
+  const { user } = useAuth();
   const { activeTab } = useTab();
-  const { semester } = useRouter().query;
+  const router = useRouter();
+  const { semester } = router.query;
   const urlSemesterId = typeof semester === "string" ? semester : undefined;
   const data = useDashboardData();
 
@@ -104,6 +122,18 @@ const UnifiedDashboardPage: PageWithLayout = () => {
     // A failed fetch is retried, and shown, by the tab's own load
     TAB_LOADERS[activeTab]().catch(() => {});
   }, [activeTab]);
+
+  const uid = user?.uid ?? null;
+  const fallbackSemester = useMemo(() => {
+    if (data === null || data.semestersFailed || !urlSemesterId || data.selectedSemesterId) {
+      return null;
+    }
+    return missingSemesterFallback(
+      data.semesters,
+      urlSemesterId,
+      uid ? getLastSemesterId(uid) : null,
+    );
+  }, [data, urlSemesterId, uid]);
 
   return (
     <>
@@ -120,13 +150,18 @@ const UnifiedDashboardPage: PageWithLayout = () => {
           <PanelLoading />
         ) : data.semestersFailed ? (
           <SemestersError />
+        ) : fallbackSemester ? (
+          <SemesterNotFound
+            semesterName={fallbackSemester.name}
+            onOpen={() => router.push(`/dashboard/${fallbackSemester.id}/${activeTab}`)}
+          />
         ) : (
           /* The tab panels stay mounted (display-toggled) so their state survives switching and a
              tab opens with its data already loaded; memo keeps the hidden ones from re-rendering on
              every interaction. Rendering the hidden ones is what fetches their chunks, once the
              data is in. Another semester starts them over: no search, selection or half-typed edit
              carries across. */
-          <DashboardTabs key={data.selectedSemesterId} data={data} urlSemesterId={urlSemesterId} />
+          <DashboardTabs key={data.selectedSemesterId} data={data} />
         )}
       </DashboardPanel>
     </>

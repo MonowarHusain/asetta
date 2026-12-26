@@ -1,8 +1,10 @@
 import type { DashboardStats } from "../utils/semesterAssessments";
 import { Assessment } from "./assessment";
 import { CourseStats } from "./course";
+import type { Semester } from "./semester";
 
 export interface DashboardData {
+  semesters: Semester[];
   selectedSemester: string;
   selectedSemesterId: string;
   assessments: Assessment[];
@@ -18,9 +20,4 @@ export interface DashboardData {
   /** Each course's target grade, as stored; resolve with resolveTargetGrade(map[name]). */
   courseTargets: Record<string, number>;
   setCourseTarget: (courseName: string, targetGrade: number) => Promise<void>;
-}
-
-export interface TabComponentProps {
-  data: DashboardData;
-  urlSemesterId?: string;
 }

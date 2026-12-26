@@ -947,6 +947,10 @@ key of the account's own (`utils/lastSemester.ts`).
 - **Empty-state copy formula**: "No {things} yet" for true-empty (or a state description like
   "Semester not found"); "No {things} found" ONLY when items exist but a filter matched
   nothing; sentence case, one supporting sentence, at most one action.
+- **A link to a missing semester replaces every tab** (`UnifiedDashboardPage`): when the URL names
+  a semester not in the loaded list and the student has others, every tab shows "Semester not
+  found" with a button that opens `semesterToOpen` on the same tab (an account with no semesters
+  keeps each tab's empty state).
 
 ### Settings page
 
