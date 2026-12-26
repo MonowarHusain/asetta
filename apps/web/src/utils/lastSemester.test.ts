@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { forgetLastSemester, getLastSemesterId, rememberSemester } from "./lastSemester";
+import { getLastSemesterId, rememberSemester } from "./lastSemester";
 
 const stubStorage = () => {
   const store = new Map<string, string>();
@@ -42,19 +42,9 @@ describe("lastSemester", () => {
     expect(getLastSemesterId("u1")).toBe("winter");
   });
 
-  it("forgets one account without affecting another", () => {
-    stubStorage();
-    rememberSemester("u1", "fall");
-    rememberSemester("u2", "winter");
-    forgetLastSemester("u1");
-    expect(getLastSemesterId("u1")).toBeNull();
-    expect(getLastSemesterId("u2")).toBe("winter");
-  });
-
   it("returns null and does not throw when window is absent", () => {
     expect(getLastSemesterId("u1")).toBeNull();
     expect(() => rememberSemester("u1", "fall")).not.toThrow();
-    expect(() => forgetLastSemester("u1")).not.toThrow();
   });
 
   it("does not throw when localStorage access or writes fail", () => {
@@ -67,7 +57,6 @@ describe("lastSemester", () => {
     });
     expect(getLastSemesterId("u1")).toBeNull();
     expect(() => rememberSemester("u1", "fall")).not.toThrow();
-    expect(() => forgetLastSemester("u1")).not.toThrow();
 
     vi.stubGlobal("window", {
       localStorage: {
@@ -81,7 +70,6 @@ describe("lastSemester", () => {
       },
     });
     expect(() => rememberSemester("u1", "fall")).not.toThrow();
-    expect(() => forgetLastSemester("u1")).not.toThrow();
   });
 
   it("returns null when the stored value is not valid JSON", () => {

@@ -38,10 +38,13 @@ All new code follows these.
   dashboard, whose error screen shows it, never to onboarding. A form that starts from the doc
   holds only the user's edits and lays them over the live values (`utils/formEdits.ts`:
   onboarding's `userData`, Settings' typed fields), so nothing waits on a read
-  of its own. Writes to the doc are plain functions in `hooks/userDocWrites.ts`. The sign-in
-  writes run on the server's first answer: the doc is created only when the server says it is
-  missing (an offline cache can't, or the app would write a new doc over the real one),
-  `lastLogin` at most once per local day, and the zone when it is missing or has changed.
+  of its own. Writes to the doc are plain functions in `hooks/userDocWrites.ts`. Before the server
+  answers, a cached doc is used only when onboarding is finished (`canUseCachedUserDoc`), so a
+  stale cache never sends a finished student back to onboarding. The sign-in writes run on the
+  server's first answer: the doc is created in a transaction only when the server says it is
+  missing (an offline cache can't, and a transaction can't overwrite a doc created on another
+  device in the meantime), `lastLogin` at most once per local day, and the zone when it is missing
+  or has changed.
 - **`_app` ships Firebase Auth, never Firestore.** `lib/firebase.ts` holds the app and
   Auth; `db` lives in `lib/firestore.ts`, which nothing in `_app`'s import graph (`AuthContext`,
   `useUserDoc`, what they import) may import statically. Firestore code those files need loads
@@ -93,11 +96,16 @@ All new code follows these.
   (`npm run test:rules`), and the rules deploy before the app when they accept more
   (`docs/ops.md`). Write only the fields you mean to change, never a whole object read back from Firestore (it can
   carry keys that aren't fields, such as the doc's own `id`).
+- **A session ends in one place.** When a signed-in session ends, `AuthContext` clears what this
+  browser holds of the account (`lib/deviceData.ts`, which imports nothing from Firebase so `_app`
+  stays free of Firestore) and loads the next page in full; nothing else moves to `/login` after a
+  sign-out. Any new `localStorage` key that holds anything of the account joins `clearDeviceData`.
 - **A failed load shows an error state, never a spinner that waits forever.** A page that needs
   the user doc returns `ui/LoadErrorScreen` on `userDocError` (the dashboard layout, Settings,
   onboarding). It stays out of `_app`, where its UI imports would land in every page's shared
-  bundle. A semester list that couldn't be read, including an empty offline cache, replaces every
-  tab with an error and is never shown as no semesters. Code that fails to load counts as a failed
+  bundle. An empty or partial semester list from the cache stays loading until the server answers
+  or is out of reach (`semesterListState`); a list that couldn't be read replaces every tab with an
+  error and is never shown as no semesters. Code that fails to load counts as a failed
   load: the user-doc listener's chunk ends in the same screen (and loads again when the browser
   comes back online), and a dashboard tab or the semester list shows an error with "Try again"
   (`next/dynamic`'s `retry`).
@@ -666,7 +674,7 @@ state (duplicating it caused a flicker on switch). When the URL names no semeste
 (`utils/semesterOrder.ts`) picks it everywhere: the one last opened in this browser, or the newest
 by creation date when there is none or it was deleted. Never take the first in the list.
 `useSemesters` remembers a semester when the URL names it and the student's list holds it, under a
-key of the account's own (`utils/lastSemester.ts`).
+key of the account's own (`utils/lastSemester.ts`), and logging out forgets it (`lib/deviceData.ts`).
 
 ### The chrome
 

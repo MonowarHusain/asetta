@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, ReactNode } from "react";
 import { User, onAuthStateChanged, signOut } from "firebase/auth";
+import { clearDeviceData, leavePage } from "../lib/deviceData";
 import { auth } from "../lib/firebase";
 import { AuthContextType } from "../types/context";
 import { useUserDoc } from "../hooks/useUserDoc";
@@ -30,14 +31,35 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [authLoading, setAuthLoading] = useState(true);
   const userDoc = useUserDoc(user);
 
-  useEffect(
-    () =>
-      onAuthStateChanged(auth, (usr) => {
+  useEffect(() => {
+    let signedInAs: string | null = null;
+    let clearing = Promise.resolve();
+    return onAuthStateChanged(auth, (usr) => {
+      if (signedInAs !== null && usr?.uid !== signedInAs) {
+        // Still loading, so no page starts a move of its own while this one leaves
+        signedInAs = null;
+        setAuthLoading(true);
+        setUser(null);
+        // Another account signed in from another tab: that tab cleared the device already
+        void leavePage(usr === null);
+        return;
+      }
+      signedInAs = usr?.uid ?? null;
+      if (!usr) {
+        // Also finishes a clean-up that a closed tab cut short
+        clearing = clearDeviceData();
+        setUser(null);
+        setAuthLoading(false);
+        return;
+      }
+      // A sign-in right after the page opens waits, or the clean-up would take the new session's data
+      void clearing.then(() => {
+        if (signedInAs !== usr.uid) return;
         setUser(usr);
         setAuthLoading(false);
-      }),
-    [],
-  );
+      });
+    });
+  }, []);
 
   const value = useMemo<AuthContextType>(() => {
     const docReady = user !== null && !userDoc.loading && userDoc.error === null;
