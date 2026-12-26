@@ -1,9 +1,10 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { User } from "firebase/auth";
 import { updateDoc } from "firebase/firestore";
 import { getAssessmentDocRef } from "../lib/firebaseUtils";
 import { GradeEdit } from "../utils/gradeCalculations";
 import { createSaveQueue, type SaveQueueState } from "./assessmentSaveQueue";
+import { reportRefusedChange, track } from "./pendingWrites";
 
 /** The fields one auto-save writes: a grade calculator edit, or a note. */
 type AssessmentEdit = Partial<GradeEdit> | { notes: string | null; updatedAt: Date };
@@ -24,12 +25,25 @@ export function useAssessmentAutoSave<Fields extends AssessmentEdit = Assessment
 ) {
   const [state, setState] = useState<SaveQueueState<Fields>>({ status: "idle", refused: {} });
   const [queue] = useState(() => createSaveQueue<Fields>(setState));
+  const isGone = useRef(false);
+
+  useEffect(() => {
+    isGone.current = false;
+    return () => {
+      isGone.current = true;
+    };
+  }, []);
 
   const queueSave = useCallback(
     (assessmentId: string, fields: Fields) => {
       if (!user || !semesterId) return;
       const assessmentRef = getAssessmentDocRef(user.uid, semesterId, assessmentId);
-      queue.add(assessmentId, fields, (unsaved) => updateDoc(assessmentRef, { ...unsaved }));
+      queue.add(assessmentId, fields, (unsaved) =>
+        track(updateDoc(assessmentRef, { updatedAt: new Date(), ...unsaved })).catch((error) => {
+          if (isGone.current) void reportRefusedChange(assessmentRef);
+          throw error;
+        }),
+      );
     },
     [user, semesterId, queue],
   );

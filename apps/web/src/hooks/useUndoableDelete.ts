@@ -6,6 +6,7 @@ import { getAssessmentDocRef } from "../lib/firebaseUtils";
 import type { Assessment } from "../types/assessment";
 import { restorableAssessment } from "../utils/restoreAssessment";
 import { createDeleteUndo, type DeleteNotice } from "./deleteUndo";
+import { settle, track } from "./pendingWrites";
 
 /**
  * Deletes assessments at once and offers to undo it, instead of asking first: quicker, and safer,
@@ -31,9 +32,9 @@ export function useUndoableDelete(semesterId: string) {
         const docs = await Promise.all(refs.map((ref) => getDoc(ref)));
         const batch = writeBatch(db);
         refs.forEach((ref) => batch.delete(ref));
-        await batch.commit();
         const label =
           ids.length === 1 ? assessments[0].assignmentName : `${ids.length} assessments`;
+        await settle(batch.commit(), label);
         deletes.deleted(
           docs
             .filter((snapshot) => snapshot.exists())
@@ -44,7 +45,7 @@ export function useUndoableDelete(semesterId: string) {
             toRestore.forEach(({ id, data }) =>
               restore.set(getAssessmentDocRef(uid, semesterId, id), restorableAssessment(data)),
             );
-            return restore.commit();
+            return track(restore.commit());
           },
         );
       } catch (error) {

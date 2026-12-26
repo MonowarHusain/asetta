@@ -96,6 +96,13 @@ All new code follows these.
   (`npm run test:rules`), and the rules deploy before the app when they accept more
   (`docs/ops.md`). Write only the fields you mean to change, never a whole object read back from Firestore (it can
   carry keys that aren't fields, such as the doc's own `id`).
+- **A student's change is kept on the device until the server has it.** Every student write goes
+  through `settle` (or `track` when the caller must wait for the server) in
+  `hooks/pendingWrites.ts`, never a bare write promise; `lib/firestore.ts` turns on Firestore's
+  multi-tab persistent cache in the browser. Every update sets `updatedAt`, because that is how a
+  refusal is found after a reload (`utils/refusedWrites.ts`). Read from the server
+  (`getDocsFromServer`) before a write that depends on having every doc (semester delete, course
+  rename).
 - **A session ends in one place.** When a signed-in session ends, `AuthContext` clears what this
   browser holds of the account (`lib/deviceData.ts`, which imports nothing from Firebase so `_app`
   stays free of Firestore) and loads the next page in full; nothing else moves to `/login` after a
@@ -719,6 +726,12 @@ key of the account's own (`utils/lastSemester.ts`), and logging out forgets it (
   the open list of courses stay as they are from page to page, and while another semester loads.
   Settings gets its semester from `?semester=` (`UserMenu`
   adds it), so the sidebar keeps showing it and leads back to it.
+- **Offline and refused changes show in `SaveNotice`** (`layout/SaveNotice`, rendered by `AppShell`
+  and `OnboardingLayout`): fixed at the bottom of the page area (`z-40`, centered inside
+  `--sidebar-width` on desktop and above `BottomNav` on phones), so showing it never moves anything
+  on the page. Any other bottom notice (`UndoNotice`, `SaveBar`) carries `data-bottom-notice`, which
+  lifts `SaveNotice` clear of it through `--notice-lift`. Its `role="status"` element stays mounted
+  so screen readers announce when waiting starts and ends.
 - **The dashboard opens on the Overview** (founder call; `OverviewTab`), which took the place of the
   statistics strip: what is overdue, the week ahead, each course against its target, and the term's
   weight by week. Statuses change there in place, and a course opens its page.

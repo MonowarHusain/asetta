@@ -11,6 +11,7 @@ import { mergeCoursePreferences } from "../utils/coursePreferences";
 import { validateCourseName } from "../utils/courseName";
 import { assessmentFromDoc } from "../utils/semesterAssessments";
 import { planCourseRename } from "../utils/courseRename";
+import { settle } from "./pendingWrites";
 
 interface UseCourseRenameOptions {
   onSuccess?: (oldName: string, newName: string) => void;
@@ -91,7 +92,10 @@ export const useCourseRename = (
 
         const batch = writeBatch(db);
         for (const { id, ...fields } of plan.moves) {
-          batch.update(getAssessmentDocRef(user.uid, semesterId, id), fields);
+          batch.update(getAssessmentDocRef(user.uid, semesterId, id), {
+            ...fields,
+            updatedAt: new Date(),
+          });
         }
 
         if (oldPrefsDoc.exists()) {
@@ -101,12 +105,12 @@ export const useCourseRename = (
           batch.delete(oldPrefsRef);
         }
 
-        await batch.commit();
+        await settle(batch.commit(), trimmedNewName);
 
         onSuccess?.(oldName, trimmedNewName);
       } catch (err) {
         console.error("Error renaming course:", err);
-        const errorMsg = "Couldn't rename the course. Try again.";
+        const errorMsg = "Couldn't rename the course. Check your connection and try again.";
         setError(errorMsg);
         onError?.(errorMsg);
       } finally {

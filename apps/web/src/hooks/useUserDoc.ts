@@ -28,8 +28,10 @@ export function useUserDoc(user: User | null) {
     let unsubscribe: (() => void) | undefined;
 
     const load = () =>
-      import("./userDocListener")
-        .then(({ listenToUserDoc }) => {
+      Promise.all([import("./userDocListener"), import("./pendingWrites")])
+        .then(async ([{ listenToUserDoc }, { noteLeftovers }]) => {
+          if (cancelled) return;
+          await noteLeftovers(uid);
           if (cancelled) return;
           unsubscribe = listenToUserDoc(user, (update) => setState({ uid, ...update }));
         })

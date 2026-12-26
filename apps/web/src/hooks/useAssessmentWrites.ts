@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 import {
-  addDoc,
   deleteField,
   doc,
   serverTimestamp,
+  setDoc,
   updateDoc,
   writeBatch,
 } from "firebase/firestore";
@@ -12,6 +12,8 @@ import { db } from "../lib/firestore";
 import { getAssessmentDocRef, getAssessmentsRef } from "../lib/firebaseUtils";
 import type { AssessmentStatus } from "../types/assessment";
 import type { EditChanges, EditFields } from "../utils/assessmentEdit";
+import { countOf } from "../utils/text";
+import { settle } from "./pendingWrites";
 
 export interface BestOfEdit {
   group: string | null;
@@ -35,24 +37,36 @@ export function useAssessmentWrites(semesterId: string) {
     };
     return {
       add: async ({ isBonus, ...rest }: EditFields): Promise<void> => {
-        await addDoc(getAssessmentsRef(signedIn(), semesterId), {
-          ...rest,
-          ...(isBonus ? { isBonus: true } : {}),
-          createdAt: new Date(),
-        });
+        const ref = doc(getAssessmentsRef(signedIn(), semesterId));
+        await settle(
+          setDoc(ref, {
+            ...rest,
+            ...(isBonus ? { isBonus: true } : {}),
+            createdAt: new Date(),
+          }),
+          ref,
+        );
       },
       saveEdit: async (assessmentId: string, { set, remove }: EditChanges): Promise<void> => {
-        await updateDoc(getAssessmentDocRef(signedIn(), semesterId, assessmentId), {
-          ...set,
-          ...Object.fromEntries(remove.map((key) => [key, deleteField()])),
-          updatedAt: new Date(),
-        });
+        const ref = getAssessmentDocRef(signedIn(), semesterId, assessmentId);
+        await settle(
+          updateDoc(ref, {
+            ...set,
+            ...Object.fromEntries(remove.map((key) => [key, deleteField()])),
+            updatedAt: new Date(),
+          }),
+          ref,
+        );
       },
       saveStatus: async (assessmentId: string, status: AssessmentStatus): Promise<void> => {
-        await updateDoc(getAssessmentDocRef(signedIn(), semesterId, assessmentId), {
-          status,
-          updatedAt: serverTimestamp(),
-        });
+        const ref = getAssessmentDocRef(signedIn(), semesterId, assessmentId);
+        await settle(
+          updateDoc(ref, {
+            status,
+            updatedAt: serverTimestamp(),
+          }),
+          ref,
+        );
       },
       // One batch, so the rows change together instead of one after another
       saveStatuses: async (assessmentIds: string[], status: AssessmentStatus): Promise<void> => {
@@ -64,7 +78,7 @@ export function useAssessmentWrites(semesterId: string) {
             updatedAt: serverTimestamp(),
           });
         }
-        await batch.commit();
+        await settle(batch.commit(), countOf(assessmentIds.length, "assessment"));
       },
       saveBestOf: async ({ group, count, members, left }: BestOfEdit): Promise<void> => {
         const userId = signedIn();
@@ -82,7 +96,7 @@ export function useAssessmentWrites(semesterId: string) {
             updatedAt: serverTimestamp(),
           });
         }
-        await batch.commit();
+        await settle(batch.commit(), "a best-of group");
       },
     };
   }, [uid, semesterId]);

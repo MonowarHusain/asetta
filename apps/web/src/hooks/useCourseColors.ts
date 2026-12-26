@@ -5,6 +5,7 @@ import { db } from "../lib/firestore";
 import { getCoursePreferencesDocRef } from "../lib/firebaseUtils";
 import { isValidCourseColor } from "../constants/courseColors";
 import { courseNameFromPreferencesDocId } from "../utils/courseName";
+import { settle } from "./pendingWrites";
 
 const NO_COLORS: Record<string, string> = {};
 const NO_TARGETS: Record<string, number> = {};
@@ -73,11 +74,8 @@ export function useCourseColors(user: User | null, semesterId: string) {
       if (!isValidCourseColor(color)) {
         throw new Error("Course color must be a #RRGGBB hex value");
       }
-      await setDoc(
-        getCoursePreferencesDocRef(user.uid, semesterId, courseName),
-        { color: color.toUpperCase() },
-        { merge: true },
-      );
+      const ref = getCoursePreferencesDocRef(user.uid, semesterId, courseName);
+      await settle(setDoc(ref, { color: color.toUpperCase() }, { merge: true }), ref);
     },
     [user, semesterId],
   );
@@ -88,11 +86,8 @@ export function useCourseColors(user: User | null, semesterId: string) {
         throw new Error("User not authenticated or semester not selected");
       }
       // Merged, so it never clobbers a color written at the same time
-      await setDoc(
-        getCoursePreferencesDocRef(user.uid, semesterId, courseName),
-        { targetGrade },
-        { merge: true },
-      );
+      const ref = getCoursePreferencesDocRef(user.uid, semesterId, courseName);
+      await settle(setDoc(ref, { targetGrade }, { merge: true }), ref);
     },
     [user, semesterId],
   );

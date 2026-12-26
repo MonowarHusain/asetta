@@ -6,6 +6,7 @@ import {
   saveNotificationSettings,
   saveProfile,
 } from "../../hooks/userDocWrites";
+import type { WriteOutcome } from "../../hooks/saveTracker";
 import { SOURCE_URL } from "../../constants/links";
 import { requestConfirmLink, type ConfirmLinkRequest } from "../../lib/notificationEmailClient";
 import { formWithEdits, unsavedEdits } from "../../utils/formEdits";
@@ -95,12 +96,13 @@ const UserSettings = ({ user, onLogout }: UserSettingsProps) => {
       if (profileChanged) {
         await saveProfile(user, { displayName: form.displayName, institution: form.institution });
       }
+      let outcome: WriteOutcome | null = null;
       if (emailChanged) {
-        await saveNotificationSettings(user.uid, { ...reminders, email: form.email });
+        outcome = await saveNotificationSettings(user.uid, { ...reminders, email: form.email });
         setLinkState(null);
       }
       setEdits((current) => unsavedEdits(current, form));
-      if (needsLink) void sendConfirmLink();
+      if (needsLink && outcome === "saved") void sendConfirmLink();
     } catch (error) {
       console.error("Error saving settings:", error);
       setSaveError("Couldn't save. Please try again.");

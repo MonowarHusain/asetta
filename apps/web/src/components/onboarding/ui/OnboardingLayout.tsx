@@ -1,4 +1,5 @@
 import React from "react";
+import SaveNotice from "../../layout/SaveNotice";
 import { Button } from "../../ui/button";
 
 interface OnboardingLayoutProps {
@@ -48,6 +49,8 @@ export function OnboardingLayout({
           </div>
         </div>
       </footer>
+
+      <SaveNotice />
     </div>
   );
 }

@@ -317,7 +317,8 @@ Use the Firebase Auth and Firestore emulators for anything signed in, never prod
 **`npm run dev:local`** (from the root) is the way in. It starts both emulators with
 `firestore.rules`, adds a sample student (`apps/web/scripts/sample-student.mjs`, dates counted from
 today), prints the login and runs the dev server against them. Ctrl+C stops everything, and the data
-goes with it.
+goes with it. The browser keeps a copy of Firestore's data between page loads; log out, or clear
+the site's data, to start clean.
 
 - **It can't reach production, whatever `.env.local` holds.** Next never replaces a variable that is
   already set, even to an empty string, so `apps/web/scripts/local-env.mjs` sets every one of them
@@ -519,14 +520,14 @@ the captures when the platform's screens change. They come from the dev build on
 
 The latest numbers to compare a change against. Update the ones a change moves.
 
-- **Page sizes** (`npm run page-sizes -w apps/web`, Next 16.5.3, 2026-12-25): First Load JS shared by
-  every page 156.6 kB; `/login` 181.3 kB, `/register` 181.6, `/reset-password` 180.2,
-  `/confirm-email` 177.7, `/404` 172.1, `/dashboard` 160.5, `/dashboard/*` and
-  `/dashboard/[semester]/*` 393.1 (the Overview's route included), `/settings` 401.5,
-  `/onboarding` 384.5. A dashboard fetches the other tabs after first paint and the semester drag
+- **Page sizes** (`npm run page-sizes -w apps/web`, Next 16.5.3, 2026-12-26): First Load JS shared by
+  every page 156.9 kB; `/login` 177.6 kB, `/register` 177.8, `/reset-password` 176.0,
+  `/confirm-email` 173.2, `/404` 171.8, `/dashboard` 160.1, `/dashboard/*` and
+  `/dashboard/[semester]/*` 398.3 (the Overview's route included), `/settings` 405.5,
+  `/onboarding` 393.1. A dashboard fetches the other tabs after first paint and the semester drag
   list when its menu opens.
-- **Tests** (2026-12-26): 81 suites, 1,951 tests in each of the two time zones (3,902 in all) in
-  `apps/web`, and 6 suites, 76 tests in `apps/landing`. The rules suite has 57 cases.
+- **Tests** (2026-12-26): 89 suites, 2,024 tests in each of the two time zones (4,048 in all) in
+  `apps/web`, and 6 suites, 76 tests in `apps/landing`. The rules suite has 58 cases.
 - **`npm audit --omit=dev`** (2026-12-22): 0 vulnerabilities, and 0 with dev dependencies. Dependabot:
   no open alerts.
 - **An upload of 10 files** (the emulators, with a stand-in for Gemini that waits 6 seconds a file): 24.8

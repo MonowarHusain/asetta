@@ -40,7 +40,7 @@ const DeleteSemesterQuestion = ({
       </p>
       {step === "failed" && (
         <p role="alert" className="text-body text-destructive">
-          The semester wasn&apos;t deleted. Try again.
+          The semester wasn&apos;t deleted. Check your connection and try again.
         </p>
       )}
       <div className="mt-3 flex justify-end gap-2">
