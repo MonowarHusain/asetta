@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import dynamic, { type DynamicOptionsLoadingProps } from "next/dynamic";
 import { CircleAlert } from "lucide-react";
 import { useOnboarding } from "../../contexts/OnboardingContext";
@@ -11,9 +10,9 @@ import { NotificationsStep } from "./steps/NotificationsStep";
 import ConfirmationModal from "../common/ConfirmationModal";
 
 /* The upload step is its own chunk (the upload form and the course color picker), so the page
-   loads without it. It is fetched when onboarding opens, so it is there by the time the student
-   reaches it. */
-const loadUploadStep = () => import("./steps/UploadStep").then((step) => step.UploadStep);
+   loads without it. The page fetches it as soon as someone is signed in, so it is there by the
+   time the student reaches it. */
+export const loadUploadStep = () => import("./steps/UploadStep").then((step) => step.UploadStep);
 
 const StepLoading = (props: DynamicOptionsLoadingProps) => <ChunkLoading {...props} part="step" />;
 
@@ -21,11 +20,6 @@ const UploadStep = dynamic(loadUploadStep, { ssr: false, loading: StepLoading })
 
 export function OnboardingFlow() {
   const { state, requestExit, cancelExit, confirmExit } = useOnboarding();
-
-  useEffect(() => {
-    // A failed fetch is retried, and shown, by the step's own load
-    loadUploadStep().catch(() => {});
-  }, []);
 
   const renderCurrentStep = () => {
     switch (state.currentStep) {

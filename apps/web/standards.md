@@ -986,6 +986,10 @@ key of the account's own (`utils/lastSemester.ts`).
 - **Progress is one bar and "Step 2 of 3"**, no numbered circles or percentage. "Skip setup" is on
   every step but the last, whose "Finish" saves exactly what it shows and stays disabled while a
   reminder address is half typed.
+- **A reload goes on where setup was**: an account that hasn't finished onboarding and has a
+  semester opens on the upload step with its newest one (`hooks/useOnboardingResume.ts`), so
+  nobody is asked to make it again. The page waits for the server's answer; a failed read is
+  `LoadErrorScreen`, never the first step. A finished account that opens the page starts over.
 
 ### Scrollbars
 

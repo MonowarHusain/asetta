@@ -1,5 +1,14 @@
 import { ExtractionResult } from "./upload";
 
+type CourseBreakdown = NonNullable<ExtractionResult["courseBreakdown"]>;
+
+/** What onboarding goes on with after a reload: the semester already made and what is in it. */
+export interface OnboardingResume {
+  semesterId: string;
+  semesterName: string;
+  courses: CourseBreakdown;
+}
+
 export interface OnboardingUserData {
   hasConsentedToNotifications?: boolean;
   emailNotifications?: boolean;
@@ -28,6 +37,8 @@ export interface OnboardingState {
   /** An upload is still being read, so leaving onboarding has to wait for it. */
   isUploading: boolean;
   extractionResults: ExtractionResult | null;
+  /** The courses already in the semester when onboarding resumed. An upload's own result replaces them. */
+  savedCourses: CourseBreakdown;
   showExitModal: boolean;
 }
 
