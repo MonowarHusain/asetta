@@ -3,17 +3,20 @@ import { CircleAlert, CircleCheck } from "lucide-react";
 import { useAuth } from "../../../contexts/AuthContext";
 import { useOnboarding } from "../../../contexts/OnboardingContext";
 import { useCourseColors } from "../../../hooks/useCourseColors";
+import { useMovedAssessments } from "../../../hooks/useMovedAssessments";
 import { alreadyThereText } from "../../../lib/upload/alreadyThere";
+import { didMove } from "../../../lib/upload/moved";
 import { resolveCourseColor } from "../../../constants/courseColors";
 import { StepNavigation } from "../ui/StepNavigation";
 import { OnboardingUploadForm } from "../OnboardingUploadForm";
+import MovedAssessments from "../../forms/MovedAssessments";
 import { Alert, AlertDescription, AlertTitle } from "../../ui/alert";
 import CourseColorPicker from "../../ui/CourseColorPicker";
 import { countOf } from "../../../utils/text";
 
 export function UploadStep() {
   const { user } = useAuth();
-  const { state, setUploadComplete, setUploading } = useOnboarding();
+  const { state, setUploadComplete, answerMoves, setUploading } = useOnboarding();
   const [colorError, setColorError] = useState<string | null>(null);
 
   // The upload runs in this step, so leaving it ends the upload and its status has to clear
@@ -24,6 +27,11 @@ export function UploadStep() {
     setCourseColor,
     loading: colorsLoading,
   } = useCourseColors(user, state.createdSemesterId ?? "");
+  const {
+    state: moveState,
+    move: moveDates,
+    keep: keepBothDates,
+  } = useMovedAssessments(state.createdSemesterId ?? "", state.extractionResults, answerMoves);
 
   const handleColorSelect = async (courseName: string, color: string) => {
     setColorError(null);
@@ -37,6 +45,9 @@ export function UploadStep() {
 
   const alreadyThere = state.extractionResults && alreadyThereText(state.extractionResults);
   const nothingNew = Boolean(alreadyThere) && state.extractionResults?.totalAssessments === 0;
+  const isAsking =
+    Boolean(state.extractionResults?.moves?.length) && !state.extractionResults?.movesAnswer;
+  const isMoving = moveState === "moving";
   const courseBreakdown = state.extractionResults?.courseBreakdown ?? state.savedCourses;
 
   return (
@@ -61,7 +72,11 @@ export function UploadStep() {
       {state.hasCompletedUpload && state.extractionResults && (
         <Alert variant="success" className="mb-8">
           <CircleCheck aria-hidden />
-          <AlertTitle>{nothingNew ? "Nothing new to add" : "Upload successful"}</AlertTitle>
+          <AlertTitle>
+            {nothingNew && !didMove(state.extractionResults)
+              ? "Nothing new to add"
+              : "Upload successful"}
+          </AlertTitle>
           <AlertDescription>
             {!nothingNew &&
               `Added ${countOf(state.extractionResults.totalAssessments, "assessment")} from ${countOf(
@@ -72,6 +87,20 @@ export function UploadStep() {
           </AlertDescription>
         </Alert>
       )}
+
+      {state.hasCompletedUpload &&
+        state.extractionResults?.moves &&
+        state.extractionResults.moves.length > 0 && (
+          <MovedAssessments
+            moves={state.extractionResults.moves}
+            answer={state.extractionResults.movesAnswer}
+            state={moveState}
+            courseColors={courseColors}
+            onMove={moveDates}
+            onKeep={keepBothDates}
+            className="mb-8"
+          />
+        )}
 
       {/* Course colors: each detected course gets a stable default; the
           leading swatch button opens the picker */}
@@ -111,12 +140,12 @@ export function UploadStep() {
         </div>
       )}
 
-      {/* Leaving mid-upload would lose its result while the server still saves the assessments */}
+      {/* Leaving mid-upload or mid-move would lose its state while the write runs */}
       <StepNavigation
-        canGoBack={!state.isUploading}
-        canGoNext={!state.isUploading}
+        canGoBack={!state.isUploading && !isMoving}
+        canGoNext={!state.isUploading && !isMoving}
         nextLabel={state.hasCompletedUpload ? "Continue" : "Skip for now"}
-        nextVariant={state.hasCompletedUpload ? "default" : "secondary"}
+        nextVariant={state.hasCompletedUpload && !isAsking ? "default" : "secondary"}
       />
     </div>
   );

@@ -4,8 +4,11 @@ import { useRouter } from "next/router";
 import { CalendarDays, CircleAlert, Info, ListChecks, Plus, X } from "lucide-react";
 import { ExtractionResult, UnreadFile } from "../../types/upload";
 import { alreadyThereText } from "../../lib/upload/alreadyThere";
+import { didMove } from "../../lib/upload/moved";
+import type { MoveState } from "../../hooks/useMovedAssessments";
 import { withCourseColors } from "../../utils/uploadBreakdown";
 import { datesToCheckText } from "../../utils/urgency";
+import MovedAssessments from "../forms/MovedAssessments";
 import UnreadFilesNotice from "../forms/UnreadFilesNotice";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -20,6 +23,9 @@ interface ExtractionSuccessModalProps {
   unreadFiles: UnreadFile[];
   semesterId: string;
   courseColors: Record<string, string>;
+  moveState: MoveState;
+  onMove: () => void;
+  onKeepBoth: () => void;
 }
 
 const COURSE_DISPLAY_LIMIT = 3;
@@ -31,6 +37,9 @@ const ExtractionSuccessModal: React.FC<ExtractionSuccessModalProps> = ({
   unreadFiles,
   semesterId,
   courseColors,
+  moveState,
+  onMove,
+  onKeepBoth,
 }) => {
   const router = useRouter();
 
@@ -53,9 +62,10 @@ const ExtractionSuccessModal: React.FC<ExtractionSuccessModalProps> = ({
   const nothingRead = result.processedFiles === 0;
   const alreadyThere = alreadyThereText(result);
   const nothingNew = alreadyThere !== null && result.totalAssessments === 0;
+  const isAsking = Boolean(result.moves?.length) && !result.movesAnswer;
   const title = nothingRead
     ? "Nothing was added"
-    : nothingNew
+    : nothingNew && !didMove(result)
       ? "Nothing new to add"
       : "Extraction complete";
   const hiddenCourseCount = (result.courseBreakdown?.length ?? 0) - COURSE_DISPLAY_LIMIT;
@@ -98,6 +108,18 @@ const ExtractionSuccessModal: React.FC<ExtractionSuccessModalProps> = ({
                       .filter(Boolean)
                       .join(" ")}
               </p>
+
+              {result.moves && result.moves.length > 0 && (
+                <MovedAssessments
+                  moves={result.moves}
+                  answer={result.movesAnswer}
+                  state={moveState}
+                  courseColors={courseColors}
+                  onMove={onMove}
+                  onKeep={onKeepBoth}
+                  className="mt-4"
+                />
+              )}
 
               <div className="mt-4 grid grid-cols-2 gap-2">
                 <div className="rounded-card card-p-3 bg-secondary/50 text-center">
@@ -179,7 +201,12 @@ const ExtractionSuccessModal: React.FC<ExtractionSuccessModalProps> = ({
             </Button>
           ) : (
             <div className="mt-5 space-y-2">
-              <Button type="button" className="w-full" onClick={handleViewAssessments}>
+              <Button
+                type="button"
+                variant={isAsking ? "secondary" : "default"}
+                className="w-full"
+                onClick={handleViewAssessments}
+              >
                 <ListChecks aria-hidden />
                 Review your assessments
               </Button>

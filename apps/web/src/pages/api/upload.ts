@@ -4,8 +4,13 @@ import { getAdmin } from "../../lib/firebase-admin";
 import { tokenCheckFailure } from "../../lib/tokenCheck";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import { alreadyThereText, newAssessments } from "../../lib/upload/alreadyThere";
+import { newAssessments, uploadSummary } from "../../lib/upload/alreadyThere";
 import { courseBreakdown } from "../../lib/upload/extract";
+import {
+  movedAssessments,
+  type SavedOutline,
+  type SemesterAssessment,
+} from "../../lib/upload/moved";
 import {
   formField,
   formFiles,
@@ -31,8 +36,7 @@ import {
   uploadUsageDay,
   uploadUsagePath,
 } from "../../lib/upload/quota";
-import type { UnreadFile } from "../../types/upload";
-import { countOf } from "../../utils/text";
+import type { ExtractionResult, UnreadFile } from "../../types/upload";
 import { isValidDocId } from "../../utils/validation";
 
 export const config = {
@@ -159,6 +163,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const assessmentsRef = adminDb.collection(
       `users/${userId}/semesters/${semesterId}/assessments`,
     );
+    const outlines: SavedOutline[] = [];
     const {
       processedFiles,
       unread,
@@ -172,24 +177,37 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       uid: userId,
       localDate,
       // A transaction, because the same outline can be saving from another file or request
-      save: (file, assessments) =>
-        adminDb.runTransaction(async (transaction) => {
-          const saved = await transaction.get(
-            assessmentsRef.select("courseName", "assignmentName", "dueDate", "needsReview"),
+      save: async (file, assessments) => {
+        const outline = await adminDb.runTransaction(async (transaction) => {
+          const snapshot = await transaction.get(
+            assessmentsRef.select(
+              "courseName",
+              "assignmentName",
+              "dueDate",
+              "dueTime",
+              "needsReview",
+            ),
           );
-          const added = newAssessments(
-            assessments,
-            saved.docs.map((doc) => doc.data()),
-          );
-          for (const assessment of added) {
-            transaction.set(assessmentsRef.doc(), {
+          const semester = snapshot.docs.map((doc): SemesterAssessment => ({
+            ...doc.data(),
+            id: doc.id,
+          }));
+          const added = newAssessments(assessments, semester).map((assessment) => ({
+            id: assessmentsRef.doc().id,
+            assessment,
+          }));
+          for (const { id, assessment } of added) {
+            transaction.set(assessmentsRef.doc(id), {
               ...assessment,
               createdAt: new Date(),
               sourceFile: file.originalFilename || "unknown.pdf",
             });
           }
-          return added;
-        }),
+          return { semester, added };
+        });
+        outlines.push({ ...outline, found: assessments });
+        return outline.added.map(({ assessment }) => assessment);
+      },
     });
 
     // An unreadable PDF never reached Gemini, and a file Gemini gave no answer for got nothing (the
@@ -247,26 +265,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const processingTime = Math.round((Date.now() - processingStartTime) / 1000);
-    const nothingNew = saved.length === 0 && alreadyThere > 0;
+    const data: ExtractionResult = {
+      processedFiles,
+      totalAssessments: saved.length,
+      alreadyThere,
+      datesToCheck: saved.filter(({ needsReview }) => needsReview).length,
+      courseBreakdown: courseBreakdown(saved),
+      processingTime,
+      moves: movedAssessments(outlines),
+    };
 
     return res.status(200).json({
       success: true,
-      message: [
-        `Processed ${countOf(processedFiles, "file")}${
-          nothingNew ? "" : `, added ${countOf(saved.length, "assessment")}`
-        }.`,
-        alreadyThereText({ totalAssessments: saved.length, alreadyThere }),
-      ]
-        .filter(Boolean)
-        .join(" "),
-      data: {
-        processedFiles,
-        totalAssessments: saved.length,
-        alreadyThere,
-        datesToCheck: saved.filter(({ needsReview }) => needsReview).length,
-        courseBreakdown: courseBreakdown(saved),
-        processingTime,
-      },
+      message: uploadSummary(data),
+      data,
       unreadFiles,
     });
   } catch (error) {

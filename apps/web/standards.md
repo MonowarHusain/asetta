@@ -165,10 +165,16 @@ All new code follows these.
   (`utils/courseRename.ts`).
 - **An upload adds only what the semester doesn't have** (`newAssessments` in
   `lib/upload/alreadyThere.ts`): the same course, name and due date is the same assessment, and the
-  saved one is never changed. One without a due date is matched by course and name alone, since its
+  upload never changes the saved one. One without a due date is matched by course and name alone, since its
   stored date is only the upload day. Repeats inside one outline are all kept, so matching counts
   them. The check and the save share a transaction, because two files or requests can hold the same
   outline.
+- **A moved assessment is saved on both dates until the student says it moved** (`lib/upload/moved.ts`):
+  a name the semester had once and the upload found once, on another date, is added like any other
+  and reported in `moves`, so nothing found is ever unsaved. A yes changes only the saved one's date
+  and time and deletes the copy, in one transaction (`hooks/assessmentMoves.ts`) that leaves a pair
+  alone when either was changed since. A repeated name, two outlines that disagree and a saved one
+  with no date are never called moved. 23:59 in an outline may mean no time, so the saved time stays.
 - **A file that adds nothing is named, with why and what to do** (`forms/UnreadFilesNotice`, worded in
   `lib/upload/unread.ts`): a PDF with no text (a scan), one that won't open, one we failed on, and a
   picked file that isn't a PDF. It never stands in the semester as a made-up assessment, and an
@@ -933,6 +939,9 @@ key of the account's own (`utils/lastSemester.ts`).
   no button to press. "Extract assessments" shows only while picked files wait for the box, or to
   try again after a refusal. A new assessment's date starts empty unless a calendar day gives it,
   so nobody saves today's date without picking it.
+- **The upload result asks once about everything that may have moved** (`forms/MovedAssessments`),
+  with every name and both dates. It is part of the result, not a dialog, and stays on the page after
+  the dialog closes. While it asks, its button is the only primary one.
 - **Empty states are `ui/EmptyState`, never hand-rolled**: a `text-item` title, one supporting
   sentence (`max-w-md`, balanced), optional single action, `py-12` (callers pass no padding
   overrides). No icon, except a load error's (`ChunkLoading`, `LoadErrorScreen`): a `size-5` lucide

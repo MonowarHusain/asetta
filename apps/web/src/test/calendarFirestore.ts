@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { FieldPath, type Firestore } from "firebase-admin/firestore";
 
 export type FakeDocData = Record<string, unknown>;
@@ -139,7 +140,7 @@ export function fakeCalendarFirestore(initial: Record<string, FakeDocData> = {})
     });
 
     return {
-      doc: (id: string) => makeDocRef(`${colPath}/${id}`),
+      doc: (id: string = randomUUID()) => makeDocRef(`${colPath}/${id}`),
       ...buildQuery([], undefined, undefined),
     };
   }

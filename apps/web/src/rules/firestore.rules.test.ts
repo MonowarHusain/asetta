@@ -29,6 +29,7 @@ import {
   getFirestore,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   setLogLevel,
@@ -677,6 +678,82 @@ describe("users/{uid}/semesters/{semesterId}/assessments/{assessmentId}", () => 
     const second = await seedAssessment(uid, semesterId);
     await deleteDoc(assessmentRef(db, uid, semesterId, first));
     await deleteDoc(assessmentRef(db, uid, semesterId, second));
+  });
+
+  it("allows moving an assessment to the outline's date (assessmentMoves moveAssessments)", async () => {
+    const { uid, db } = newUser();
+    const semesterId = await seedSemester(uid);
+    const savedMoved = await seedAssessment(uid, semesterId, {
+      assignmentName: "Midterm",
+      dueDate: "2026-11-02",
+      dueTime: "18:00",
+      weight: 25,
+      status: "Submitted",
+      mark: 88,
+      notes: "<p>Chapters 1 to 4</p>",
+      bestOf: { group: "exams", count: 1 },
+    });
+    const copyMoved = await seedAssessment(uid, semesterId, {
+      assignmentName: "Midterm",
+      dueDate: "2026-11-09",
+      dueTime: "19:00",
+      weight: 25,
+      status: "Not started",
+      sourceFile: "outline.pdf",
+    });
+    const savedSkipped = await seedAssessment(uid, semesterId, {
+      assignmentName: "Lab 2",
+      dueDate: "2026-11-12",
+      dueTime: "23:59",
+      weight: 10,
+      status: "Not started",
+    });
+    const copySkipped = await seedAssessment(uid, semesterId, {
+      assignmentName: "Lab 2",
+      dueDate: "2026-11-15",
+      dueTime: "23:59",
+      weight: 10,
+      status: "Not started",
+      notes: "<p>Started</p>",
+      sourceFile: "outline.pdf",
+    });
+
+    await runTransaction(db, async (transaction) => {
+      const savedMovedRef = assessmentRef(db, uid, semesterId, savedMoved);
+      const copyMovedRef = assessmentRef(db, uid, semesterId, copyMoved);
+      const savedSkippedRef = assessmentRef(db, uid, semesterId, savedSkipped);
+      const copySkippedRef = assessmentRef(db, uid, semesterId, copySkipped);
+      const [, copyMovedSnap] = await Promise.all([
+        transaction.get(savedMovedRef),
+        transaction.get(copyMovedRef),
+        transaction.get(savedSkippedRef),
+        transaction.get(copySkippedRef),
+      ]);
+      transaction.update(savedMovedRef, {
+        dueDate: "2026-11-09",
+        dueTime: "19:00",
+        updatedAt: serverTimestamp(),
+      });
+      if (copyMovedSnap.exists()) transaction.delete(copyMovedRef);
+    });
+
+    const [movedSnap, movedCopySnap, skippedSnap, skippedCopySnap] = await Promise.all([
+      admin.doc(`users/${uid}/semesters/${semesterId}/assessments/${savedMoved}`).get(),
+      admin.doc(`users/${uid}/semesters/${semesterId}/assessments/${copyMoved}`).get(),
+      admin.doc(`users/${uid}/semesters/${semesterId}/assessments/${savedSkipped}`).get(),
+      admin.doc(`users/${uid}/semesters/${semesterId}/assessments/${copySkipped}`).get(),
+    ]);
+    expect(movedSnap.get("dueDate")).toBe("2026-11-09");
+    expect(movedSnap.get("dueTime")).toBe("19:00");
+    expect(movedSnap.get("mark")).toBe(88);
+    expect(movedSnap.get("notes")).toBe("<p>Chapters 1 to 4</p>");
+    expect(movedSnap.get("status")).toBe("Submitted");
+    expect(movedSnap.get("weight")).toBe(25);
+    expect(movedSnap.get("bestOf")).toEqual({ group: "exams", count: 1 });
+    expect(movedCopySnap.exists).toBe(false);
+    expect(skippedSnap.get("dueDate")).toBe("2026-11-12");
+    expect(skippedCopySnap.exists).toBe(true);
+    expect(skippedCopySnap.get("notes")).toBe("<p>Started</p>");
   });
 
   it("denies the doc's own ID as a field", async () => {

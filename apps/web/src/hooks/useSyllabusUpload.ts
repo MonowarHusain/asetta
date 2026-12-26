@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type React from "react";
 import { useAuth } from "../contexts/AuthContext";
-import { UnreadFile, UploadStatus } from "../types/upload";
+import { ExtractionResult, UnreadFile, UploadStatus } from "../types/upload";
+import { uploadSummary } from "../lib/upload/alreadyThere";
 import { RETRY_AFTER_SECONDS } from "../lib/upload/constants";
 import {
   failedUpload,
@@ -118,6 +119,14 @@ export function useSyllabusUpload(semesterId: string) {
     setCopyrightAgreed(false);
   };
 
+  const answerMoves = useCallback((asked: ExtractionResult, answered: ExtractionResult) => {
+    setOutcome((current) =>
+      current?.status === "success" && current.result === asked
+        ? { ...current, result: answered, message: uploadSummary(answered) }
+        : current,
+    );
+  }, []);
+
   const result = outcome?.status === "success" ? outcome.result : null;
 
   return {
@@ -140,6 +149,7 @@ export function useSyllabusUpload(semesterId: string) {
     dropZoneProps,
     upload,
     reset,
+    answerMoves,
     closeResult: () => setResultOpen(false),
     closeLimitModal: () => setLimitModalOpen(false),
   };
