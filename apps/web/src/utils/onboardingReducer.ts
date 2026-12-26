@@ -1,4 +1,5 @@
 import type {
+  OnboardingResume,
   OnboardingSemesterData,
   OnboardingState,
   OnboardingUserData,
@@ -17,8 +18,22 @@ export const initialOnboardingState: OnboardingState = {
   hasCompletedUpload: false,
   isUploading: false,
   extractionResults: null,
+  savedCourses: [],
   showExitModal: false,
 };
+
+/** Where onboarding starts: the first step, or the upload step when its semester is already made. */
+export function onboardingStateFrom(resume: OnboardingResume | null): OnboardingState {
+  if (!resume) return initialOnboardingState;
+  return {
+    ...initialOnboardingState,
+    currentStep: 2,
+    createdSemesterId: resume.semesterId,
+    semesterData: { name: resume.semesterName, savedName: resume.semesterName },
+    hasCompletedUpload: resume.courses.length > 0,
+    savedCourses: resume.courses,
+  };
+}
 
 type OnboardingAction =
   | { type: "NEXT_STEP" }

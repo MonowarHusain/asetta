@@ -4,10 +4,11 @@ import { useAuth } from "./AuthContext";
 import { finishOnboarding, skipOnboarding } from "../hooks/userDocWrites";
 import { formWithEdits } from "../utils/formEdits";
 import { notificationEmailStatus } from "../utils/notificationEmail";
-import { initialOnboardingState, onboardingReducer } from "../utils/onboardingReducer";
+import { onboardingReducer, onboardingStateFrom } from "../utils/onboardingReducer";
 import { requestConfirmLink } from "../lib/notificationEmailClient";
 import {
   OnboardingContextType,
+  OnboardingResume,
   OnboardingUserData,
   OnboardingSemesterData,
 } from "../types/onboarding";
@@ -15,9 +16,21 @@ import { ExtractionResult } from "../types/upload";
 
 const OnboardingContext = createContext<OnboardingContextType | undefined>(undefined);
 
-export function OnboardingProvider({ children }: { children: React.ReactNode }) {
-  const [state, dispatch] = useReducer(onboardingReducer, initialOnboardingState);
-  const { user, verifiedEmail, onboardingChoices } = useAuth();
+export function OnboardingProvider({
+  children,
+  resume,
+}: {
+  children: React.ReactNode;
+  resume: OnboardingResume | null;
+}) {
+  const { user, verifiedEmail, onboardingChoices, onboardingStatus } = useAuth();
+  // Read once, at mount. A finished account that opens this page starts over, or naming a new
+  // semester would rename the one it uses
+  const [state, dispatch] = useReducer(
+    onboardingReducer,
+    onboardingStatus?.needsOnboarding ? resume : null,
+    onboardingStateFrom,
+  );
   const router = useRouter();
 
   // The form starts from the choices on the user doc, which useAuth reads live, with the

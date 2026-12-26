@@ -19,7 +19,11 @@ export function UploadStep() {
   // The upload runs in this step, so leaving it ends the upload and its status has to clear
   useEffect(() => () => setUploading(false), [setUploading]);
 
-  const { courseColors, setCourseColor } = useCourseColors(user, state.createdSemesterId ?? "");
+  const {
+    courseColors,
+    setCourseColor,
+    loading: colorsLoading,
+  } = useCourseColors(user, state.createdSemesterId ?? "");
 
   const handleColorSelect = async (courseName: string, color: string) => {
     setColorError(null);
@@ -33,7 +37,7 @@ export function UploadStep() {
 
   const alreadyThere = state.extractionResults && alreadyThereText(state.extractionResults);
   const nothingNew = Boolean(alreadyThere) && state.extractionResults?.totalAssessments === 0;
-  const courseBreakdown = state.extractionResults?.courseBreakdown ?? [];
+  const courseBreakdown = state.extractionResults?.courseBreakdown ?? state.savedCourses;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -86,6 +90,7 @@ export function UploadStep() {
                     onSelect={(newColor) => handleColorSelect(course.courseName, newColor)}
                     ariaLabel={`Change color for ${course.courseName}`}
                     variant="swatch"
+                    className={colorsLoading ? "invisible" : undefined}
                   />
                   <span className="truncate text-body font-medium text-foreground">
                     {course.courseName}

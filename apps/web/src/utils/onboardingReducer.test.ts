@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { initialOnboardingState, onboardingReducer } from "./onboardingReducer";
+import {
+  initialOnboardingState,
+  onboardingReducer,
+  onboardingStateFrom,
+} from "./onboardingReducer";
 
 describe("onboardingReducer exit dialog", () => {
   it("keeps the dialog open on a failed skip and leaves the page error null", () => {
@@ -103,5 +107,73 @@ describe("onboardingReducer upload in progress", () => {
 
     expect(opened.showExitModal).toBe(true);
     expect(opened.exitError).toBeNull();
+  });
+});
+
+describe("onboardingStateFrom", () => {
+  it("returns initialOnboardingState when there is nothing to resume", () => {
+    const state = onboardingStateFrom(null);
+
+    expect(state).toBe(initialOnboardingState);
+    expect(state.currentStep).toBe(1);
+    expect(state.createdSemesterId).toBeUndefined();
+  });
+
+  it("opens on the upload step with the semester when no courses are saved yet", () => {
+    const state = onboardingStateFrom({
+      semesterId: "fall",
+      semesterName: "Fall 2026",
+      courses: [],
+    });
+
+    expect(state.currentStep).toBe(2);
+    expect(state.createdSemesterId).toBe("fall");
+    expect(state.semesterData).toEqual({ name: "Fall 2026", savedName: "Fall 2026" });
+    expect(state.hasCompletedUpload).toBe(false);
+    expect(state.savedCourses).toEqual([]);
+    expect(state.extractionResults).toBeNull();
+  });
+
+  it("marks upload complete and carries saved courses when courses already exist", () => {
+    const courses = [
+      { courseName: "CIS 3760", assessmentCount: 4 },
+      { courseName: "MATH 2050", assessmentCount: 2 },
+    ];
+    const state = onboardingStateFrom({
+      semesterId: "fall",
+      semesterName: "Fall 2026",
+      courses,
+    });
+
+    expect(state.hasCompletedUpload).toBe(true);
+    expect(state.savedCourses).toEqual(courses);
+    expect(state.extractionResults).toBeNull();
+  });
+
+  it("goes back to step 1 while keeping the semester ID and both names", () => {
+    const resumed = onboardingStateFrom({
+      semesterId: "fall",
+      semesterName: "Fall 2026",
+      courses: [],
+    });
+    const back = onboardingReducer(resumed, { type: "PREV_STEP" });
+
+    expect(back.currentStep).toBe(1);
+    expect(back.createdSemesterId).toBe("fall");
+    expect(back.semesterData).toEqual({ name: "Fall 2026", savedName: "Fall 2026" });
+  });
+
+  it("opens the exit dialog from a resumed state unless an upload is running", () => {
+    const resumed = onboardingStateFrom({
+      semesterId: "fall",
+      semesterName: "Fall 2026",
+      courses: [],
+    });
+    const opened = onboardingReducer(resumed, { type: "SHOW_EXIT_MODAL" });
+    expect(opened.showExitModal).toBe(true);
+
+    const uploading = onboardingReducer(resumed, { type: "SET_UPLOADING", payload: true });
+    const blocked = onboardingReducer(uploading, { type: "SHOW_EXIT_MODAL" });
+    expect(blocked.showExitModal).toBe(false);
   });
 });
