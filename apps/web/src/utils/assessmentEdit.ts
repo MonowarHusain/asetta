@@ -2,6 +2,7 @@ import { MAX_YEAR, MIN_YEAR } from "../lib/upload/normalize";
 import type { Assessment, AssessmentStatus } from "../types/assessment";
 import { validateCourseName } from "./courseName";
 import { matchingCourse } from "./courseSuggestions";
+import { unsavedEdits } from "./formEdits";
 import { parseNumberInput } from "./numberInput";
 
 /** The add or edit form as typed. The weight stays text, so "12." doesn't turn into "12" mid-word. */
@@ -52,9 +53,10 @@ export const withoutErrors = (errors: EditErrors, edit: Partial<EditValues>): Ed
   Object.fromEntries(Object.entries(errors).filter(([name]) => !(name in edit)));
 
 /**
- * The fields to save, or why each wrong one can't be. `original` is null for a new assessment;
- * for an edit, `courses` come from `coursesForEdit`. `isDateHalfTyped` catches a native date input
- * whose value is "" because the student only filled in part of it.
+ * The fields to save, or why each wrong one can't be. `original` is the assessment as it was when
+ * the form opened (null for a new one); for an edit, `courses` come from `coursesForEdit`.
+ * `isDateHalfTyped` catches a native date input whose value is "" because the student only filled
+ * in part of it.
  */
 export function checkEdit(
   values: EditValues,
@@ -96,8 +98,10 @@ export function checkEdit(
     fields: {
       ...rest,
       ...(dueDate ? { dueDate } : {}),
-      assignmentName,
-      // An untouched name is saved as it is, even when another course is spelled almost the same
+      // An untouched name or course is saved as it is: trimming one, or matching the other to a
+      // course spelled almost the same, would count as a change
+      assignmentName:
+        values.assignmentName === original?.assignmentName ? values.assignmentName : assignmentName,
       courseName:
         values.courseName === original?.courseName
           ? values.courseName
@@ -109,24 +113,26 @@ export function checkEdit(
 
 type RemovedEditField = "isBonus" | "bestOf" | "needsReview" | "dateAsWritten";
 
-/**
- * What saving an edit writes and removes. Only a chosen date confirms a date, so fixing another
- * field leaves the review flag, the outline wording and the placeholder date in place.
- */
-export function editChanges(fields: EditFields): {
-  set: Omit<EditFields, "isBonus" | "dueDate"> & { isBonus?: true; dueDate?: string };
+export interface EditChanges {
+  set: Partial<Omit<EditFields, "isBonus">> & { isBonus?: true };
   remove: RemovedEditField[];
-} {
-  const { isBonus, dueDate, ...rest } = fields;
+}
+
+/**
+ * What saving an edit writes and removes, or null when nothing changed. `opened` is the assessment
+ * as the form opened with it, not the live one: a field that changed elsewhere since then would
+ * look like the student's edit and be put back. A flagged date opens empty, so choosing any day
+ * confirms it, even the placeholder day already stored.
+ */
+export function editChanges(fields: EditFields, opened: Assessment): EditChanges | null {
+  const { isBonus, ...set } = unsavedEdits<Required<EditFields>>(fields, {
+    ...editValues(opened),
+    weight: opened.weight,
+  });
+  const remove: RemovedEditField[] = [];
   // Bonus work cannot belong to a best-of group
-  const remove: RemovedEditField[] = [isBonus ? "bestOf" : "isBonus"];
-  if (dueDate) remove.push("needsReview", "dateAsWritten");
-  return {
-    set: {
-      ...rest,
-      ...(isBonus ? { isBonus: true } : {}),
-      ...(dueDate ? { dueDate } : {}),
-    },
-    remove,
-  };
+  if (isBonus !== undefined) remove.push(isBonus ? "bestOf" : "isBonus");
+  if (set.dueDate) remove.push("needsReview", "dateAsWritten");
+  if (Object.keys(set).length === 0 && remove.length === 0) return null;
+  return { set: { ...set, ...(isBonus ? { isBonus: true } : {}) }, remove };
 }

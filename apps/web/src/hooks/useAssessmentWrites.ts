@@ -11,7 +11,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { db } from "../lib/firestore";
 import { getAssessmentDocRef, getAssessmentsRef } from "../lib/firebaseUtils";
 import type { AssessmentStatus } from "../types/assessment";
-import { editChanges, type EditFields } from "../utils/assessmentEdit";
+import type { EditChanges, EditFields } from "../utils/assessmentEdit";
 
 export interface BestOfEdit {
   group: string | null;
@@ -41,8 +41,7 @@ export function useAssessmentWrites(semesterId: string) {
           createdAt: new Date(),
         });
       },
-      saveEdit: async (assessmentId: string, fields: EditFields): Promise<void> => {
-        const { set, remove } = editChanges(fields);
+      saveEdit: async (assessmentId: string, { set, remove }: EditChanges): Promise<void> => {
         await updateDoc(getAssessmentDocRef(signedIn(), semesterId, assessmentId), {
           ...set,
           ...Object.fromEntries(remove.map((key) => [key, deleteField()])),

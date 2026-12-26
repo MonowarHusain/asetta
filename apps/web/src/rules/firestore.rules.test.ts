@@ -7,7 +7,9 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cleanDateWording } from "../lib/upload/normalize";
-import { editChanges } from "../utils/assessmentEdit";
+import { makeAssessment } from "@/test/assessments";
+import type { Assessment } from "@/types/assessment";
+import { checkEdit, editChanges, editValues, type EditValues } from "../utils/assessmentEdit";
 import { mergeCoursePreferences } from "../utils/coursePreferences";
 import { restorableAssessment } from "../utils/restoreAssessment";
 import { sampleDocs } from "../../scripts/sample-student.mjs";
@@ -146,6 +148,18 @@ async function seedAssessment(
     ...extra,
   });
   return ref.id;
+}
+
+/** What saving the edit form writes (useAssessmentWrites `saveEdit`). */
+function editWrite(opened: Assessment, edits: Partial<EditValues>) {
+  const checked = checkEdit({ ...editValues(opened), ...edits }, opened, []);
+  const changes = "fields" in checked ? editChanges(checked.fields, opened) : null;
+  if (!changes) throw new Error("This edit writes nothing");
+  return {
+    ...changes.set,
+    ...Object.fromEntries(changes.remove.map((key) => [key, deleteField()])),
+    updatedAt: new Date(),
+  };
 }
 
 describe("users/{uid}", () => {
@@ -461,7 +475,7 @@ describe("users/{uid}/semesters/{semesterId}/assessments/{assessmentId}", () => 
     const regularId = await seedAssessment(uid, semesterId);
     await updateDoc(assessmentRef(db, uid, semesterId, regularId), {
       isBonus: true,
-      needsReview: deleteField(),
+      bestOf: deleteField(),
       updatedAt: new Date(),
     });
     const turnedOn = await admin
@@ -471,7 +485,6 @@ describe("users/{uid}/semesters/{semesterId}/assessments/{assessmentId}", () => 
 
     await updateDoc(assessmentRef(db, uid, semesterId, regularId), {
       isBonus: deleteField(),
-      needsReview: deleteField(),
       updatedAt: new Date(),
     });
     const turnedOff = await admin
@@ -535,47 +548,80 @@ describe("users/{uid}/semesters/{semesterId}/assessments/{assessmentId}", () => 
     expect(secondSnap.get("status")).toBe("Not started");
   });
 
-  it("allows saving an edit with a date, clearing needsReview and dateAsWritten (useAssessmentWrites)", async () => {
+  it("keeps a status and best-of group saved while the edit form was open (useAssessmentWrites)", async () => {
     const { uid, db } = newUser();
     const semesterId = await seedSemester(uid);
     const id = await seedAssessment(uid, semesterId, { dateAsWritten: "TBA (exam period)" });
-    const { set, remove } = editChanges({
-      courseName: "CIS 3760",
-      assignmentName: "Assignment 1 (revised)",
-      dueDate: "2026-11-02",
-      dueTime: "17:00",
-      weight: 25,
-      isBonus: false,
-      status: "In progress",
+    const opened = makeAssessment({
+      dueDate: "2026-10-30",
+      weight: 20,
+      needsReview: true,
+      dateAsWritten: "TBA (exam period)",
     });
     await updateDoc(assessmentRef(db, uid, semesterId, id), {
-      ...set,
-      ...Object.fromEntries(remove.map((key) => [key, deleteField()])),
-      updatedAt: new Date(),
+      status: "Submitted",
+      bestOf: { group: "quizzes", count: 2 },
+      updatedAt: serverTimestamp(),
     });
+    await updateDoc(
+      assessmentRef(db, uid, semesterId, id),
+      editWrite(opened, { assignmentName: "Assignment 1 (revised)" }),
+    );
+    const saved = await admin.doc(`users/${uid}/semesters/${semesterId}/assessments/${id}`).get();
+    expect(saved.get("assignmentName")).toBe("Assignment 1 (revised)");
+    expect(saved.get("status")).toBe("Submitted");
+    expect(saved.get("bestOf")).toEqual({ group: "quizzes", count: 2 });
+  });
+
+  it("allows saving an edit with a date, clearing needsReview and dateAsWritten (useAssessmentWrites)", async () => {
+    const { uid, db } = newUser();
+    const semesterId = await seedSemester(uid);
+    const opened = makeAssessment({
+      dueDate: "2026-10-30",
+      weight: 20,
+      needsReview: true,
+      dateAsWritten: "TBA (exam period)",
+    });
+    const id = await seedAssessment(uid, semesterId, { dateAsWritten: "TBA (exam period)" });
+    await updateDoc(
+      assessmentRef(db, uid, semesterId, id),
+      editWrite(opened, {
+        assignmentName: "Assignment 1 (revised)",
+        dueDate: "2026-11-02",
+        dueTime: "17:00",
+        weight: "25",
+        status: "In progress",
+      }),
+    );
     const saved = await admin.doc(`users/${uid}/semesters/${semesterId}/assessments/${id}`).get();
     expect(saved.get("dueDate")).toBe("2026-11-02");
     expect(saved.get("needsReview")).toBeUndefined();
     expect(saved.get("dateAsWritten")).toBeUndefined();
+
+    const sameDayId = await seedAssessment(uid, semesterId, { dateAsWritten: "TBA (exam period)" });
+    await updateDoc(
+      assessmentRef(db, uid, semesterId, sameDayId),
+      editWrite(opened, { dueDate: "2026-10-30" }),
+    );
+    const confirmed = await admin
+      .doc(`users/${uid}/semesters/${semesterId}/assessments/${sameDayId}`)
+      .get();
+    expect(confirmed.get("dueDate")).toBe("2026-10-30");
+    expect(confirmed.get("needsReview")).toBeUndefined();
+    expect(confirmed.get("dateAsWritten")).toBeUndefined();
   });
 
   it("allows saving another field on a flagged assessment without clearing the flag or wording (useAssessmentWrites)", async () => {
     const { uid, db } = newUser();
     const semesterId = await seedSemester(uid);
+    const opened = makeAssessment({
+      dueDate: "2026-10-30",
+      weight: 20,
+      needsReview: true,
+      dateAsWritten: "TBA (exam period)",
+    });
     const id = await seedAssessment(uid, semesterId, { dateAsWritten: "TBA (exam period)" });
-    const { set, remove } = editChanges({
-      courseName: "CIS 3760",
-      assignmentName: "Assignment 1",
-      dueTime: "23:59",
-      weight: 30,
-      isBonus: false,
-      status: "Not started",
-    });
-    await updateDoc(assessmentRef(db, uid, semesterId, id), {
-      ...set,
-      ...Object.fromEntries(remove.map((key) => [key, deleteField()])),
-      updatedAt: new Date(),
-    });
+    await updateDoc(assessmentRef(db, uid, semesterId, id), editWrite(opened, { weight: "30" }));
     const saved = await admin.doc(`users/${uid}/semesters/${semesterId}/assessments/${id}`).get();
     expect(saved.get("weight")).toBe(30);
     expect(saved.get("dueDate")).toBe("2026-10-30");

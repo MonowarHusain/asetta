@@ -102,7 +102,7 @@ const DayDialog = ({ date, due, semesterId, courses, courseColors, onClose }: Da
                 courses={courses}
                 courseColors={courseColors}
                 showWeight={displayPreferences.showWeight}
-                onSave={(fields) => saveEdit(editing.id ?? "", fields)}
+                onSave={(changes) => saveEdit(editing.id ?? "", changes)}
                 onClose={() => {
                   setEditingId(null);
                   dialog.current?.focus();
