@@ -1,13 +1,15 @@
-import React, { useState } from "react";
+import { useRef, useState } from "react";
 import { ChevronDown, Info } from "lucide-react";
 import { useOnboarding } from "../../../contexts/OnboardingContext";
 import { useAuth } from "../../../contexts/AuthContext";
 import { notificationEmailStatus } from "../../../utils/notificationEmail";
+import { isPresetTiming, parseCustomDays } from "../../../utils/reminderTiming";
 import { isValidEmail } from "../../../utils/validation";
 import { StepNavigation } from "../ui/StepNavigation";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Label } from "../../ui/label";
+import NumberField from "../../ui/NumberField";
 import { Switch } from "../../ui/switch";
 import {
   DropdownMenu,
@@ -34,9 +36,10 @@ export function NotificationsStep() {
   });
   // Custom mode is the student's choice, never read back from the number: a custom 3 is still custom
   const [isCustomDays, setIsCustomDays] = useState(
-    () => ![1, 2, 3, 7].includes(formData.notificationDaysBefore),
+    () => !isPresetTiming(formData.notificationDaysBefore),
   );
   const [customDays, setCustomDays] = useState(formData.notificationDaysBefore);
+  const daysOnEnterRef = useRef(customDays);
 
   const handleInputChange = (field: string, value: string | boolean | number) => {
     const newFormData = { ...formData, [field]: value };
@@ -66,20 +69,11 @@ export function NotificationsStep() {
     }
   };
 
-  const handleCustomDaysChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const inputValue = e.target.value;
-
-    if (inputValue && !/^\d+$/.test(inputValue)) {
-      return;
-    }
-
-    setCustomDays(inputValue ? parseInt(inputValue) : 1);
-  };
-
-  const handleCustomDaysBlur = () => {
-    const value = Math.max(1, Math.min(30, customDays || 1));
-    setCustomDays(value);
-    const newFormData = { ...formData, notificationDaysBefore: value };
+  const handleCustomDaysChange = (raw: string) => {
+    const next = parseCustomDays(raw) ?? daysOnEnterRef.current;
+    if (next === customDays) return;
+    setCustomDays(next);
+    const newFormData = { ...formData, notificationDaysBefore: next };
     setFormData(newFormData);
     updateUserData(newFormData);
   };
@@ -93,8 +87,10 @@ export function NotificationsStep() {
   const canContinue =
     !formData.emailNotifications || (formData.emailNotifications && isValidEmail(formData.email));
 
+  const customTimingLabel = `Custom (${customDays} day${customDays === 1 ? "" : "s"})`;
+
   const selectedTiming = isCustomDays
-    ? `Custom (${customDays} day${customDays !== 1 ? "s" : ""})`
+    ? customTimingLabel
     : (timingOptions.find((option) => option.value === formData.notificationDaysBefore.toString())
         ?.label ?? "Select timing");
 
@@ -174,7 +170,7 @@ export function NotificationsStep() {
                     </DropdownMenuRadioItem>
                   ))}
                   <DropdownMenuRadioItem value="custom">
-                    {isCustomDays ? `Custom (${customDays} days)` : "Custom timing"}
+                    {isCustomDays ? customTimingLabel : "Custom timing"}
                   </DropdownMenuRadioItem>
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
@@ -186,14 +182,15 @@ export function NotificationsStep() {
             {isCustomDays && (
               <div className="mt-4 space-y-1.5 rounded-card card-p-4 bg-secondary/50">
                 <Label htmlFor="custom-days">Custom number of days</Label>
-                <Input
+                {/* onCommit makes Enter blur the field so clamped or empty text snaps back */}
+                <NumberField
                   id="custom-days"
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
                   value={customDays}
-                  onChange={handleCustomDaysChange}
-                  onBlur={handleCustomDaysBlur}
+                  onEnter={() => {
+                    daysOnEnterRef.current = customDays;
+                  }}
+                  onRawChange={handleCustomDaysChange}
+                  onCommit={() => {}}
                   placeholder="Enter number of days (1-30)"
                 />
                 <p className="pt-1 text-body text-muted-foreground">
