@@ -85,6 +85,7 @@ const DashboardLayout = ({ children }: { children: ReactNode }) => {
      unrelated part of the layout (e.g. the active tab) changes */
   const childData = useMemo<DashboardData>(
     () => ({
+      semesters,
       selectedSemester,
       selectedSemesterId,
       assessments,
@@ -100,6 +101,7 @@ const DashboardLayout = ({ children }: { children: ReactNode }) => {
       setCourseTarget,
     }),
     [
+      semesters,
       selectedSemester,
       selectedSemesterId,
       assessments,

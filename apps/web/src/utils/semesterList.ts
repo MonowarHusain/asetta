@@ -1,4 +1,5 @@
 import type { TabType } from "../contexts/TabContext";
+import { semesterToOpen, type SemesterSortFields } from "./semesterOrder";
 
 interface SemesterListRead {
   empty: boolean;
@@ -32,3 +33,17 @@ export const isSemesterNameTaken = (
       semester.name.toLowerCase() === normalized,
   );
 };
+
+/**
+ * The semester to offer when the URL names one that isn't in the list, or null when the URL names
+ * none, matches a semester, or the account has no semesters yet.
+ */
+export function missingSemesterFallback<T extends SemesterSortFields>(
+  semesters: readonly T[],
+  urlSemesterId: string | undefined,
+  lastOpenedId: string | null,
+): T | null {
+  if (!urlSemesterId || semesters.length === 0) return null;
+  if (semesters.some((semester) => semester.id === urlSemesterId)) return null;
+  return semesterToOpen(semesters, lastOpenedId);
+}
