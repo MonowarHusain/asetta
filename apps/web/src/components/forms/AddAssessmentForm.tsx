@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useId, useLayoutEffect, useState, type ComponentProps } from "react";
 import { CircleAlert, CircleCheck, Loader2, Plus } from "lucide-react";
 import { useAssessmentWrites } from "../../hooks/useAssessmentWrites";
 import {
@@ -26,6 +26,7 @@ interface AddAssessmentFormProps {
   /** Called once it is saved, in place of the form's own message. */
   onAdded?: () => void;
   onCancel?: () => void;
+  /** Told when typed text appears or goes; false once the form closes. Pass a stable function. */
   onDirtyChange?: (dirty: boolean) => void;
 }
 
@@ -47,16 +48,11 @@ const AddAssessmentForm = ({
   const [result, setResult] = useState<"added" | "failed" | null>(null);
 
   const dirty = hasUnsavedAdd(values, day ?? "");
-  const dirtyChange = useRef(onDirtyChange);
-  useEffect(() => {
-    dirtyChange.current = onDirtyChange;
-  });
-
-  useEffect(() => {
-    dirtyChange.current?.(dirty);
-  }, [dirty]);
-
-  useEffect(() => () => dirtyChange.current?.(false), []);
+  // A plain effect can run after the next click, which would still close the dialog over the text
+  useLayoutEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
 
   // One-shot success feedback clears itself; errors stay until the next attempt
   useEffect(() => {
