@@ -12,6 +12,7 @@ interface ConfirmationModalProps {
   message: ReactNode;
   confirmText?: string;
   cancelText?: string;
+  isDestructive?: boolean;
 }
 
 /** Small decision dialog on the standard overlay recipe. */
@@ -23,6 +24,7 @@ const ConfirmationModal = ({
   message,
   confirmText = "Confirm",
   cancelText = "Cancel",
+  isDestructive = false,
 }: ConfirmationModalProps) => {
   useScrollLock(isOpen);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -63,7 +65,11 @@ const ConfirmationModal = ({
             <Button type="button" variant="ghost" onClick={onClose}>
               {cancelText}
             </Button>
-            <Button type="button" onClick={() => onConfirm()}>
+            <Button
+              type="button"
+              variant={isDestructive ? "destructive" : "default"}
+              onClick={() => onConfirm()}
+            >
               {confirmText}
             </Button>
           </div>

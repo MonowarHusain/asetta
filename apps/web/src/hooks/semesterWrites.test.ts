@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  addDoc,
   getCountFromServer,
   getDocs,
+  getDocsFromServer,
+  setDoc,
   updateDoc,
   writeBatch,
   type AggregateQuerySnapshot,
-  type DocumentReference,
   type QuerySnapshot,
   type WriteBatch,
 } from "firebase/firestore";
@@ -23,12 +23,23 @@ vi.mock("../lib/firestore", () => ({
   db: { kind: "mock-db" },
 }));
 
+vi.mock("./pendingWrites", () => ({
+  settle: vi.fn((write: Promise<void>) => write.then(() => "saved")),
+}));
+
 vi.mock("firebase/firestore", () => ({
-  addDoc: vi.fn(),
   collection: vi.fn((_db: unknown, ...segments: string[]) => ({ path: segments.join("/") })),
-  doc: vi.fn((_db: unknown, ...segments: string[]) => ({ path: segments.join("/") })),
+  doc: vi.fn((first: unknown, ...segments: string[]) => {
+    if (segments.length === 0) {
+      const col = first as { path: string };
+      return { id: "sem-new", path: `${col.path}/sem-new` };
+    }
+    return { id: segments[segments.length - 1], path: segments.join("/") };
+  }),
   getCountFromServer: vi.fn(),
   getDocs: vi.fn(),
+  getDocsFromServer: vi.fn(),
+  setDoc: vi.fn(),
   updateDoc: vi.fn(),
   writeBatch: vi.fn(),
 }));
@@ -66,7 +77,7 @@ describe("semesterWrites", () => {
       commit: vi.fn().mockResolvedValue(undefined),
     };
     vi.mocked(writeBatch).mockReturnValue(batch as unknown as WriteBatch);
-    vi.mocked(addDoc).mockResolvedValue({ id: "sem-new" } as unknown as DocumentReference);
+    vi.mocked(setDoc).mockResolvedValue(undefined);
     vi.mocked(updateDoc).mockResolvedValue(undefined);
   });
 
@@ -86,8 +97,8 @@ describe("semesterWrites", () => {
       const id = await createSemester("u1", "  Winter 2027  ");
 
       expect(id).toBe("sem-new");
-      expect(addDoc).toHaveBeenCalledWith(
-        { path: "users/u1/semesters" },
+      expect(setDoc).toHaveBeenCalledWith(
+        { id: "sem-new", path: "users/u1/semesters/sem-new" },
         { name: "Winter 2027", createdAt: NOW, order: 3 },
       );
     });
@@ -97,8 +108,8 @@ describe("semesterWrites", () => {
 
       await createSemester("u1", "Fall 2026");
 
-      expect(addDoc).toHaveBeenCalledWith(
-        { path: "users/u1/semesters" },
+      expect(setDoc).toHaveBeenCalledWith(
+        { id: "sem-new", path: "users/u1/semesters/sem-new" },
         { name: "Fall 2026", createdAt: NOW, order: 0 },
       );
     });
@@ -111,7 +122,7 @@ describe("semesterWrites", () => {
       const id = await createSemester("u1", "  fall 2026 ");
 
       expect(id).toBeNull();
-      expect(addDoc).not.toHaveBeenCalled();
+      expect(setDoc).not.toHaveBeenCalled();
     });
   });
 
@@ -128,7 +139,7 @@ describe("semesterWrites", () => {
 
       expect(ok).toBe(true);
       expect(updateDoc).toHaveBeenCalledWith(
-        { path: "users/u1/semesters/fall" },
+        { id: "fall", path: "users/u1/semesters/fall" },
         { name: "FALL 2026", updatedAt: NOW },
       );
     });
@@ -155,8 +166,8 @@ describe("semesterWrites", () => {
       const id = await saveOnboardingSemester("u1", "  Fall 2026  ");
 
       expect(id).toBe("sem-new");
-      expect(addDoc).toHaveBeenCalledWith(
-        { path: "users/u1/semesters" },
+      expect(setDoc).toHaveBeenCalledWith(
+        { id: "sem-new", path: "users/u1/semesters/sem-new" },
         { name: "Fall 2026", createdAt: NOW, order: 0 },
       );
       expect(updateDoc).not.toHaveBeenCalled();
@@ -171,10 +182,10 @@ describe("semesterWrites", () => {
 
       expect(id).toBe("fall");
       expect(updateDoc).toHaveBeenCalledWith(
-        { path: "users/u1/semesters/fall" },
+        { id: "fall", path: "users/u1/semesters/fall" },
         { name: "Fall 2026", updatedAt: NOW },
       );
-      expect(addDoc).not.toHaveBeenCalled();
+      expect(setDoc).not.toHaveBeenCalled();
     });
 
     it("skips reads and writes when the trimmed name matches the saved name", async () => {
@@ -183,7 +194,7 @@ describe("semesterWrites", () => {
       expect(id).toBe("fall");
       expect(getDocs).not.toHaveBeenCalled();
       expect(updateDoc).not.toHaveBeenCalled();
-      expect(addDoc).not.toHaveBeenCalled();
+      expect(setDoc).not.toHaveBeenCalled();
     });
 
     it("writes a case-only change", async () => {
@@ -195,10 +206,10 @@ describe("semesterWrites", () => {
 
       expect(id).toBe("fall");
       expect(updateDoc).toHaveBeenCalledWith(
-        { path: "users/u1/semesters/fall" },
+        { id: "fall", path: "users/u1/semesters/fall" },
         { name: "Fall 2026", updatedAt: NOW },
       );
-      expect(addDoc).not.toHaveBeenCalled();
+      expect(setDoc).not.toHaveBeenCalled();
     });
 
     it("returns null and writes nothing when another semester has the name", async () => {
@@ -213,7 +224,7 @@ describe("semesterWrites", () => {
 
       expect(id).toBeNull();
       expect(updateDoc).not.toHaveBeenCalled();
-      expect(addDoc).not.toHaveBeenCalled();
+      expect(setDoc).not.toHaveBeenCalled();
     });
 
     it("rejects with the same error and does not create a replacement when updateDoc rejects", async () => {
@@ -226,29 +237,29 @@ describe("semesterWrites", () => {
       await expect(saveOnboardingSemester("u1", "Fall 2026", "fall", "Fal 2026")).rejects.toBe(
         writeError,
       );
-      expect(addDoc).not.toHaveBeenCalled();
+      expect(setDoc).not.toHaveBeenCalled();
     });
   });
 
   describe("saveSemesterOrder", () => {
-    it("updates each semester's order in one batch", async () => {
+    it("updates each semester's order and updatedAt in one batch", async () => {
       await saveSemesterOrder("u1", ["winter", "fall", "summer"]);
 
       expect(batch.update).toHaveBeenCalledTimes(3);
       expect(batch.update).toHaveBeenNthCalledWith(
         1,
-        { path: "users/u1/semesters/winter" },
-        { order: 0 },
+        { id: "winter", path: "users/u1/semesters/winter" },
+        { order: 0, updatedAt: NOW },
       );
       expect(batch.update).toHaveBeenNthCalledWith(
         2,
-        { path: "users/u1/semesters/fall" },
-        { order: 1 },
+        { id: "fall", path: "users/u1/semesters/fall" },
+        { order: 1, updatedAt: NOW },
       );
       expect(batch.update).toHaveBeenNthCalledWith(
         3,
-        { path: "users/u1/semesters/summer" },
-        { order: 2 },
+        { id: "summer", path: "users/u1/semesters/summer" },
+        { order: 2, updatedAt: NOW },
       );
       expect(batch.commit).toHaveBeenCalledTimes(1);
     });
@@ -277,22 +288,26 @@ describe("semesterWrites", () => {
   });
 
   describe("deleteSemester", () => {
-    it("deletes the semester, its assessments and its coursePreferences in one batch", async () => {
+    it("reads from the server and deletes the semester, its assessments and its coursePreferences in one batch", async () => {
       const a1 = makeDoc("users/u1/semesters/fall/assessments/a1");
       const a2 = makeDoc("users/u1/semesters/fall/assessments/a2");
       const p1 = makeDoc("users/u1/semesters/fall/coursePreferences/CIS 3760");
       const p2 = makeDoc("users/u1/semesters/fall/coursePreferences/%MATH%2FSTAT 2050");
 
-      vi.mocked(getDocs)
+      vi.mocked(getDocsFromServer)
         .mockResolvedValueOnce(snapshotOf([a1, a2]))
         .mockResolvedValueOnce(snapshotOf([p1, p2]));
 
       await deleteSemester("u1", "fall");
 
-      expect(getDocs).toHaveBeenCalledWith({ path: "users/u1/semesters/fall/assessments" });
-      expect(getDocs).toHaveBeenCalledWith({ path: "users/u1/semesters/fall/coursePreferences" });
+      expect(getDocsFromServer).toHaveBeenCalledWith({
+        path: "users/u1/semesters/fall/assessments",
+      });
+      expect(getDocsFromServer).toHaveBeenCalledWith({
+        path: "users/u1/semesters/fall/coursePreferences",
+      });
       expect(batch.delete).toHaveBeenCalledTimes(5);
-      expect(batch.delete).toHaveBeenCalledWith({ path: "users/u1/semesters/fall" });
+      expect(batch.delete).toHaveBeenCalledWith({ id: "fall", path: "users/u1/semesters/fall" });
       expect(batch.delete).toHaveBeenCalledWith(a1.ref);
       expect(batch.delete).toHaveBeenCalledWith(a2.ref);
       expect(batch.delete).toHaveBeenCalledWith(p1.ref);
@@ -302,7 +317,7 @@ describe("semesterWrites", () => {
 
     it("runs beforeDelete after both reads and before commit", async () => {
       const events: string[] = [];
-      vi.mocked(getDocs).mockImplementation(async (ref) => {
+      vi.mocked(getDocsFromServer).mockImplementation(async (ref) => {
         events.push(`read:${(ref as unknown as { path: string }).path}`);
         return snapshotOf([]);
       });
@@ -322,14 +337,17 @@ describe("semesterWrites", () => {
       ]);
     });
 
-    it("calls neither beforeDelete nor commit when a read fails", async () => {
+    it("calls neither beforeDelete nor commit when a server read fails", async () => {
       const readError = new Error("offline");
-      vi.mocked(getDocs).mockResolvedValueOnce(snapshotOf([])).mockRejectedValueOnce(readError);
+      vi.mocked(getDocsFromServer)
+        .mockResolvedValueOnce(snapshotOf([]))
+        .mockRejectedValueOnce(readError);
       const beforeDelete = vi.fn();
 
       await expect(deleteSemester("u1", "fall", beforeDelete)).rejects.toBe(readError);
 
       expect(beforeDelete).not.toHaveBeenCalled();
+      expect(batch.delete).not.toHaveBeenCalled();
       expect(batch.commit).not.toHaveBeenCalled();
     });
   });

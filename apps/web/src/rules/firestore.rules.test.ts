@@ -346,16 +346,16 @@ describe("users/{uid}", () => {
 describe("users/{uid}/semesters/{semesterId}", () => {
   const semesters = (db: Firestore, uid: string) => collection(db, "users", uid, "semesters");
 
-  it("allows adding a semester (semesterWrites createSemester)", async () => {
+  it("allows adding a semester with setDoc (semesterWrites createSemester)", async () => {
     const { uid, db } = newUser();
     await getDocs(semesters(db, uid));
-    await addDoc(semesters(db, uid), { name: "Winter 2027", createdAt: new Date(), order: 1 });
+    await setDoc(doc(semesters(db, uid)), { name: "Winter 2027", createdAt: new Date(), order: 1 });
   });
 
-  it("allows the onboarding semester (semesterWrites createSemester)", async () => {
+  it("allows the onboarding semester with setDoc (semesterWrites createSemester)", async () => {
     const { uid, db } = newUser();
     await getDocs(semesters(db, uid));
-    await addDoc(semesters(db, uid), {
+    await setDoc(doc(semesters(db, uid)), {
       name: "Fall 2026",
       createdAt: new Date(),
       order: 0,
@@ -371,8 +371,9 @@ describe("users/{uid}/semesters/{semesterId}", () => {
       updatedAt: new Date(),
     });
     const batch = writeBatch(db);
-    batch.update(doc(db, "users", uid, "semesters", "winter"), { order: 0 });
-    batch.update(doc(db, "users", uid, "semesters", "fall"), { order: 1 });
+    const updatedAt = new Date();
+    batch.update(doc(db, "users", uid, "semesters", "winter"), { order: 0, updatedAt });
+    batch.update(doc(db, "users", uid, "semesters", "fall"), { order: 1, updatedAt });
     await batch.commit();
   });
 
@@ -440,10 +441,10 @@ describe("users/{uid}/semesters/{semesterId}/assessments/{assessmentId}", () => 
   const assessmentRef = (db: Firestore, uid: string, semesterId: string, id: string) =>
     doc(db, "users", uid, "semesters", semesterId, "assessments", id);
 
-  it("allows the Add form (AddAssessmentForm handleSubmit)", async () => {
+  it("allows the Add form with setDoc (AddAssessmentForm handleSubmit)", async () => {
     const { uid, db } = newUser();
     const semesterId = await seedSemester(uid);
-    await addDoc(collection(db, "users", uid, "semesters", semesterId, "assessments"), {
+    await setDoc(doc(collection(db, "users", uid, "semesters", semesterId, "assessments")), {
       courseName: "CIS 3760",
       assignmentName: "Lab 1",
       dueDate: "2026-10-20",
@@ -454,24 +455,22 @@ describe("users/{uid}/semesters/{semesterId}/assessments/{assessmentId}", () => 
     });
   });
 
-  it("allows adding a bonus assessment and toggling isBonus on edit (useAssessmentWrites)", async () => {
+  it("allows adding a bonus assessment with setDoc and toggling isBonus on edit (useAssessmentWrites)", async () => {
     const { uid, db } = newUser();
     const semesterId = await seedSemester(uid);
-    const created = await addDoc(
-      collection(db, "users", uid, "semesters", semesterId, "assessments"),
-      {
-        courseName: "CIS 3760",
-        assignmentName: "Course survey (bonus)",
-        dueDate: "2026-10-20",
-        dueTime: "23:59",
-        weight: 2,
-        isBonus: true,
-        status: "Not started",
-        createdAt: new Date(),
-      },
-    );
+    const createdRef = doc(collection(db, "users", uid, "semesters", semesterId, "assessments"));
+    await setDoc(createdRef, {
+      courseName: "CIS 3760",
+      assignmentName: "Course survey (bonus)",
+      dueDate: "2026-10-20",
+      dueTime: "23:59",
+      weight: 2,
+      isBonus: true,
+      status: "Not started",
+      createdAt: new Date(),
+    });
     const createdSnap = await admin
-      .doc(`users/${uid}/semesters/${semesterId}/assessments/${created.id}`)
+      .doc(`users/${uid}/semesters/${semesterId}/assessments/${createdRef.id}`)
       .get();
     expect(createdSnap.get("isBonus")).toBe(true);
 
@@ -666,9 +665,9 @@ describe("users/{uid}/semesters/{semesterId}/assessments/{assessmentId}", () => 
     const semesterId = await seedSemester(uid);
     const id = await seedAssessment(uid, semesterId);
     const ref = assessmentRef(db, uid, semesterId, id);
-    await updateDoc(ref, { mark: 85.5, status: "Submitted" });
-    await updateDoc(ref, { mark: null });
-    await updateDoc(ref, { weight: 20 });
+    await updateDoc(ref, { updatedAt: new Date(), mark: 85.5, status: "Submitted" });
+    await updateDoc(ref, { updatedAt: new Date(), mark: null });
+    await updateDoc(ref, { updatedAt: new Date(), weight: 20 });
   });
 
   it("allows deleting one and several (handleDeleteAssessment, handleConfirmBulkDelete)", async () => {
@@ -1046,7 +1045,7 @@ describe("users/{uid}/semesters/{semesterId}/coursePreferences/{prefsId}", () =>
     if ("ask" in plan) return plan;
     const batch = writeBatch(db);
     for (const { id, ...fields } of plan.moves) {
-      batch.update(doc(assessments, id), fields);
+      batch.update(doc(assessments, id), { ...fields, updatedAt: new Date() });
     }
     if (oldPrefs.exists()) {
       const existing = plan.joinsCourse ? newPrefs.data() : undefined;

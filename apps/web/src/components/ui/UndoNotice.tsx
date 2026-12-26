@@ -55,7 +55,10 @@ const UndoNotice = ({ notice, onUndo, onDismiss }: UndoNoticeProps) => {
   if (!notice) return null;
 
   return createPortal(
-    <div className="pointer-events-none fixed right-[var(--scroll-lock-strip,0px)] bottom-[calc(3.5rem+max(1rem,env(safe-area-inset-bottom)))] left-0 z-40 flex justify-center px-4 pb-2 motion-safe:transition-[left] motion-safe:duration-200 motion-safe:ease-out lg:bottom-0 lg:left-(--sidebar-width) lg:pb-safe">
+    <div
+      data-bottom-notice
+      className="pointer-events-none fixed right-[var(--scroll-lock-strip,0px)] bottom-[calc(3.5rem+max(1rem,env(safe-area-inset-bottom)))] left-0 z-40 flex justify-center px-4 pb-2 motion-safe:transition-[left] motion-safe:duration-200 motion-safe:ease-out lg:bottom-0 lg:left-(--sidebar-width) lg:pb-safe"
+    >
       <div
         role="status"
         onPointerEnter={() => setIsHeld(true)}

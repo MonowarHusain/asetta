@@ -1,4 +1,12 @@
-import { addDoc, getCountFromServer, getDocs, updateDoc, writeBatch } from "firebase/firestore";
+import {
+  doc,
+  getCountFromServer,
+  getDocs,
+  getDocsFromServer,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from "firebase/firestore";
 import {
   getAssessmentsRef,
   getCoursePreferencesRef,
@@ -8,6 +16,7 @@ import {
 import { db } from "../lib/firestore";
 import { isSemesterNameTaken } from "../utils/semesterList";
 import { nextSemesterOrder, semesterFromDoc } from "../utils/semesterOrder";
+import { settle } from "./pendingWrites";
 
 /**
  * Client Firestore writes for semesters, shared by Manage semesters and onboarding.
@@ -25,12 +34,16 @@ export async function createSemester(uid: string, name: string): Promise<string 
   const semesters = await readSemesters(uid);
   if (isSemesterNameTaken(semesters, trimmed)) return null;
 
-  const docRef = await addDoc(getSemestersRef(uid), {
-    name: trimmed,
-    createdAt: new Date(),
-    order: nextSemesterOrder(semesters),
-  });
-  return docRef.id;
+  const ref = doc(getSemestersRef(uid));
+  await settle(
+    setDoc(ref, {
+      name: trimmed,
+      createdAt: new Date(),
+      order: nextSemesterOrder(semesters),
+    }),
+    ref,
+  );
+  return ref.id;
 }
 
 /** False when another semester has the name. */
@@ -43,10 +56,14 @@ export async function renameSemester(
   const semesters = await readSemesters(uid);
   if (isSemesterNameTaken(semesters, trimmed, semesterId)) return false;
 
-  await updateDoc(getSemesterDocRef(uid, semesterId), {
-    name: trimmed,
-    updatedAt: new Date(),
-  });
+  const ref = getSemesterDocRef(uid, semesterId);
+  await settle(
+    updateDoc(ref, {
+      name: trimmed,
+      updatedAt: new Date(),
+    }),
+    ref,
+  );
   return true;
 }
 
@@ -65,12 +82,13 @@ export async function saveOnboardingSemester(
   return (await renameSemester(uid, createdId, name)) ? createdId : null;
 }
 
-export function saveSemesterOrder(uid: string, semesterIds: string[]): Promise<void> {
+export async function saveSemesterOrder(uid: string, semesterIds: string[]): Promise<void> {
   const batch = writeBatch(db);
+  const updatedAt = new Date();
   semesterIds.forEach((semesterId, index) => {
-    batch.update(getSemesterDocRef(uid, semesterId), { order: index });
+    batch.update(getSemesterDocRef(uid, semesterId), { order: index, updatedAt });
   });
-  return batch.commit();
+  await settle(batch.commit(), "the semester order");
 }
 
 /** For the question before a delete. Asks the server, so it fails offline. */
@@ -85,9 +103,10 @@ export async function deleteSemester(
   semesterId: string,
   beforeDelete?: () => Promise<unknown>,
 ): Promise<void> {
+  // From the server, so an incomplete offline cache can't leave subcollection docs behind
   const [assessments, preferences] = await Promise.all([
-    getDocs(getAssessmentsRef(uid, semesterId)),
-    getDocs(getCoursePreferencesRef(uid, semesterId)),
+    getDocsFromServer(getAssessmentsRef(uid, semesterId)),
+    getDocsFromServer(getCoursePreferencesRef(uid, semesterId)),
   ]);
 
   const batch = writeBatch(db);
@@ -96,5 +115,5 @@ export async function deleteSemester(
   preferences.docs.forEach((docSnap) => batch.delete(docSnap.ref));
 
   if (beforeDelete) await beforeDelete();
-  await batch.commit();
+  await settle(batch.commit(), "a semester");
 }

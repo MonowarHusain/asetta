@@ -3,12 +3,14 @@ import { Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { SemesterTabsProps } from "@/types/course";
 import { APP_SHELL_ID } from "../../constants/appShell";
-import { useAuth } from "../../contexts/AuthContext";
+import { useLogout } from "../../hooks/useLogout";
 import { getFromLocalStorage, setToLocalStorage } from "../../utils/localStorage";
 import SemesterTabs from "../assessment/SemesterTabs";
 import { Button } from "../ui/button";
 import BottomNav from "./BottomNav";
+import LogoutQuestion from "./LogoutQuestion";
 import type { NavigationProps, SidebarCourses } from "./navigation";
+import SaveNotice from "./SaveNotice";
 import Sidebar from "./Sidebar";
 import UserMenu from "./UserMenu";
 
@@ -24,7 +26,7 @@ interface AppShellProps extends NavigationProps {
  * Only DashboardLayout renders it, which stays mounted from page to page, and so does this.
  */
 const AppShell = ({ activeTab, onSelectTab, semester, courses, children }: AppShellProps) => {
-  const { logout } = useAuth();
+  const { requestLogout, isAsking, cancel, confirm } = useLogout();
   const inDashboard = activeTab !== null;
   // Pages show a loading screen first, so this only ever runs in the browser
   const [isCollapsed, setIsCollapsed] = useState(() =>
@@ -40,7 +42,7 @@ const AppShell = ({ activeTab, onSelectTab, semester, courses, children }: AppSh
     <div
       id={APP_SHELL_ID}
       className={cn(
-        "min-h-safe-screen bg-background lg:flex",
+        "group/shell min-h-safe-screen bg-background has-[[data-bottom-notice]]:[--notice-lift:4.5rem] max-sm:has-[[data-bottom-notice]]:[--notice-lift:6.75rem] lg:flex",
         // Its gutter, its padding, and a row of icons or of names
         isCollapsed ? "[--sidebar-width:5.5rem]" : "[--sidebar-width:16.5rem]",
       )}
@@ -50,7 +52,7 @@ const AppShell = ({ activeTab, onSelectTab, semester, courses, children }: AppSh
         onSelectTab={onSelectTab}
         semester={semester}
         courses={courses}
-        onLogout={logout}
+        onLogout={requestLogout}
         isCollapsed={isCollapsed}
         onToggle={handleToggleSidebar}
       />
@@ -69,12 +71,16 @@ const AppShell = ({ activeTab, onSelectTab, semester, courses, children }: AppSh
             <Plus aria-hidden />
           </Button>
         )}
-        <UserMenu semesterId={semester.activeSemester?.id} onLogout={logout} />
+        <UserMenu semesterId={semester.activeSemester?.id} onLogout={requestLogout} />
       </header>
 
-      <div className="pl-safe pr-safe min-w-0 flex-1 pt-4 pb-24 lg:p-4">{children}</div>
+      <div className="pl-safe pr-safe min-w-0 flex-1 pt-4 pb-24 group-has-[[data-save-notice]]/shell:pb-40 lg:p-4 lg:group-has-[[data-save-notice]]/shell:pb-20">
+        {children}
+      </div>
 
       <BottomNav activeTab={activeTab} onSelectTab={onSelectTab} />
+      <SaveNotice />
+      <LogoutQuestion isOpen={isAsking} onCancel={cancel} onConfirm={confirm} />
     </div>
   );
 };

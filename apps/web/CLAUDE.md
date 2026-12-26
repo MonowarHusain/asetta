@@ -8,7 +8,7 @@ Students upload course outlines, Gemini extracts the assessments, and they track
 
 - `pages/`: thin route files; `pages/api/`: server routes (`upload`, `welcome-email`, `notification-email/verify` and `confirm`, `calendar/link` and `[file]`, `account/delete`, `cron/notifications`, `dev/email-preview`)
 - `components/`: markup, by feature; `components/ui/`: shadcn primitives (lowercase) and shared app components
-- `hooks/`: client Firestore reads and writes; `lib/`: Firebase setup (`firebase.ts` for the app and Auth, `firestore.ts` for `db`, kept out of `_app`), browser session clean-up (`deviceData.ts`, no Firebase imports), server logic (email, notifications, upload)
+- `hooks/`: client Firestore reads and writes (`pendingWrites.ts` tracks offline and refused writes); `lib/`: Firebase setup (`firebase.ts` for the app and Auth, `firestore.ts` for `db`, kept out of `_app`), browser session clean-up (`deviceData.ts`, no Firebase imports), server logic (email, notifications, upload)
 - `utils/`: pure functions; `constants/`, `contexts/`, `types/`; `styles/globals.css`: theme tokens and Tailwind config
 - `contexts/AuthContext.tsx`: the signed-in user and the live user doc (`hooks/useUserDoc.ts`, which loads `hooks/userDocListener.ts` on sign-in); the dashboard and Settings share `components/layout/DashboardLayout.tsx`, which `_app` keeps mounted (`getLayout`) with the semesters and the one live assessments listener (`hooks/useSemesterAssessments.ts`), read with `useDashboardData()`; its tabs are `next/dynamic` chunks (`components/pages/dashboard-tabs/`)
 - Tests: `*.test.ts` next to the module they cover; shared fixtures in `test/`; the Firestore rules suite in `rules/`

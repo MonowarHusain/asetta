@@ -212,14 +212,23 @@ const SECTIONS: LegalSectionData[] = [
   {
     title: "Where your data is stored",
     body: (
-      <p>
-        Your data is stored with our service providers (Google Firebase and Google Cloud), whose
-        servers may be located outside of Canada, including in the United States. While your
-        information is outside Canada, it is subject to the laws of those jurisdictions and may be
-        accessible to the courts and authorities there. We use providers with strong contractual and
-        technical safeguards, and by using Asetta you acknowledge this cross-border storage and
-        processing.
-      </p>
+      <>
+        <p>
+          Your data is stored with our service providers (Google Firebase and Google Cloud), whose
+          servers may be located outside of Canada, including in the United States. While your
+          information is outside Canada, it is subject to the laws of those jurisdictions and may be
+          accessible to the courts and authorities there. We use providers with strong contractual
+          and technical safeguards, and by using Asetta you acknowledge this cross-border storage
+          and processing.
+        </p>
+        <p>
+          While you're signed in, the app also keeps a copy of your semesters, courses, assessments,
+          marks, notes and settings in your browser, so a change you make without a connection isn't
+          lost. Logging out or deleting your account removes the copy from that browser. If you
+          delete your account, a copy on another device is removed the next time Asetta opens there
+          with a connection. On a shared computer, log out when you finish.
+        </p>
+      </>
     ),
   },
   {
