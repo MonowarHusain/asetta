@@ -14,6 +14,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { Semester } from "@/types/semester";
+import type { SemesterDeletes } from "@/utils/semesterDelete";
 import SortableSemester from "./SortableSemester";
 
 interface SortableSemesterListProps {
@@ -22,7 +23,10 @@ interface SortableSemesterListProps {
   /** The semesters in their new order, after a drag that moved one. */
   onReorder: (reordered: Semester[]) => void;
   onEdit: (id: string, name: string) => Promise<boolean>;
-  onDelete: (id: string) => void;
+  deletes: SemesterDeletes;
+  onAskDelete: (id: string) => void;
+  onConfirmDelete: (id: string) => void;
+  onCancelDelete: () => void;
 }
 
 /**
@@ -34,7 +38,10 @@ const SortableSemesterList = ({
   selectedSemester,
   onReorder,
   onEdit,
-  onDelete,
+  deletes,
+  onAskDelete,
+  onConfirmDelete,
+  onCancelDelete,
 }: SortableSemesterListProps) => {
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -67,7 +74,10 @@ const SortableSemesterList = ({
                 semester={semester}
                 isSelected={selectedSemester === semester.name}
                 onEdit={onEdit}
-                onDelete={onDelete}
+                deletion={deletes[semester.id]}
+                onAskDelete={onAskDelete}
+                onConfirmDelete={onConfirmDelete}
+                onCancelDelete={onCancelDelete}
               />
             ))}
           </SortableContext>

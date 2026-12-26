@@ -1,4 +1,4 @@
-import { addDoc, getDocs, updateDoc, writeBatch } from "firebase/firestore";
+import { addDoc, getCountFromServer, getDocs, updateDoc, writeBatch } from "firebase/firestore";
 import {
   getAssessmentsRef,
   getCoursePreferencesRef,
@@ -71,6 +71,12 @@ export function saveSemesterOrder(uid: string, semesterIds: string[]): Promise<v
     batch.update(getSemesterDocRef(uid, semesterId), { order: index });
   });
   return batch.commit();
+}
+
+/** For the question before a delete. Asks the server, so it fails offline. */
+export async function countAssessments(uid: string, semesterId: string): Promise<number> {
+  const snapshot = await getCountFromServer(getAssessmentsRef(uid, semesterId));
+  return snapshot.data().count;
 }
 
 /** `beforeDelete` runs once everything is read, right before the batch is sent. */

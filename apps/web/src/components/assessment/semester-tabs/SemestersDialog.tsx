@@ -5,15 +5,23 @@ import { Semester } from "@/types/semester";
 import { getLastSemesterId } from "@/utils/lastSemester";
 import { newSemesterPath } from "@/utils/semesterList";
 import { semesterToOpen } from "@/utils/semesterOrder";
+import {
+  askToDelete,
+  changeDelete,
+  dismissTarget,
+  endDelete,
+  withoutQuestions,
+  type SemesterDeletes,
+} from "@/utils/semesterDelete";
 import { useAuth } from "../../../contexts/AuthContext";
 import type { TabType } from "../../../contexts/TabContext";
 import {
+  countAssessments,
   createSemester,
   deleteSemester,
   renameSemester,
   saveSemesterOrder,
 } from "../../../hooks/semesterWrites";
-import ConfirmationModal from "../../common/ConfirmationModal";
 import ManageSemestersModal from "./ManageSemestersModal";
 
 interface SemestersDialogProps {
@@ -46,8 +54,22 @@ const SemestersDialog = ({
   const addingRef = useRef(false);
   const latestReorder = useRef(0);
   const [error, setError] = useState<string | null>(null);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [semesterToDelete, setSemesterToDelete] = useState<Semester | null>(null);
+  const [deletes, setDeletes] = useState<SemesterDeletes>({});
+  // The state only arrives on the next render, so a second press in the same stretch would get past it
+  const deletingIds = useRef(new Set<string>());
+
+  const close = () => {
+    onClose();
+    setNewSemester("");
+    setError(null);
+    setDeletes(withoutQuestions);
+  };
+
+  const dismiss = () => {
+    const target = dismissTarget(semesters, deletes);
+    if (target === "question") setDeletes(withoutQuestions);
+    if (target === "dialog") close();
+  };
 
   const handleAddSemester = async () => {
     if (addingRef.current || isAdding) return;
@@ -65,9 +87,7 @@ const SemestersDialog = ({
       }
 
       router.push(newSemesterPath(id, tab));
-      setNewSemester("");
-      setError(null);
-      onClose();
+      close();
     } catch (err) {
       console.error("Error adding semester:", err);
       setError("The semester wasn't added. Try again.");
@@ -77,37 +97,39 @@ const SemestersDialog = ({
     }
   };
 
-  const handleDeleteSemester = (id: string) => {
-    const semToDelete = semesters.find((sem) => sem.id === id);
-    if (!semToDelete) return;
-
+  const handleAskDelete = (id: string) => {
+    if (!user) return;
     setError(null);
-    setSemesterToDelete(semToDelete);
-    setShowDeleteModal(true);
+    setDeletes((all) => askToDelete(all, id));
+    countAssessments(user.uid, id).then(
+      (count) => setDeletes((all) => changeDelete(all, id, { count })),
+      (err) => console.error("Error counting assessments:", err),
+    );
   };
 
-  const handleConfirmDelete = async () => {
-    if (!user || !semesterToDelete) return;
-
+  const handleConfirmDelete = async (id: string) => {
+    if (!user || deletingIds.current.has(id)) return;
+    deletingIds.current.add(id);
     setError(null);
+    setDeletes((all) => changeDelete(all, id, { step: "deleting" }));
     try {
-      await deleteSemester(user.uid, semesterToDelete.id, async () => {
+      await deleteSemester(user.uid, id, async () => {
         // Leave the semester before it goes: the list drops it as the write starts, and its page
         // would turn into the empty one behind the dialog
-        if (semesterToDelete.id === activeSemester?.id) {
+        if (id === activeSemester?.id) {
           const next = semesterToOpen(
-            semesters.filter((sem) => sem.id !== semesterToDelete.id),
+            semesters.filter((sem) => sem.id !== id),
             getLastSemesterId(user.uid),
           );
           await router.push(next ? `/dashboard/${next.id}/${tab}` : "/dashboard/assessments");
         }
       });
+      setDeletes((all) => endDelete(all, id));
     } catch (err) {
       console.error("Error deleting semester:", err);
-      setError("The semester wasn't deleted. Try again.");
+      setDeletes((all) => changeDelete(all, id, { step: "failed" }));
     } finally {
-      setShowDeleteModal(false);
-      setSemesterToDelete(null);
+      deletingIds.current.delete(id);
     }
   };
 
@@ -153,50 +175,33 @@ const SemestersDialog = ({
     }
   };
 
-  if (!isOpen && !showDeleteModal) {
+  if (!isOpen) {
     return null;
   }
 
   /* One surface owns all semester management: add, reorder, rename, delete. Out of the sidebar,
-     whose stacking context and tint the dialogs would take on. */
+     whose stacking context and tint the dialog would take on. */
   return createPortal(
-    <>
-      {isOpen && (
-        <ManageSemestersModal
-          semesters={semesters}
-          selectedSemester={activeSemester?.name ?? ""}
-          onClose={() => {
-            onClose();
-            setNewSemester("");
-            setError(null);
-          }}
-          onReorder={handleReorder}
-          onEdit={handleEditSave}
-          onDelete={handleDeleteSemester}
-          addValue={newSemester}
-          onAddValueChange={(value) => {
-            setNewSemester(value);
-            if (error) setError(null);
-          }}
-          onAdd={handleAddSemester}
-          isAdding={isAdding}
-          error={error}
-        />
-      )}
-
-      <ConfirmationModal
-        isOpen={showDeleteModal}
-        onClose={() => {
-          setShowDeleteModal(false);
-          setSemesterToDelete(null);
-        }}
-        onConfirm={handleConfirmDelete}
-        title="Delete semester"
-        message={`Are you sure you want to delete the semester "${semesterToDelete?.name}" and all its assessments? This action cannot be undone.`}
-        confirmText="Delete"
-        variant="danger"
-      />
-    </>,
+    <ManageSemestersModal
+      semesters={semesters}
+      selectedSemester={activeSemester?.name ?? ""}
+      onClose={close}
+      onDismiss={dismiss}
+      onReorder={handleReorder}
+      onEdit={handleEditSave}
+      deletes={deletes}
+      onAskDelete={handleAskDelete}
+      onConfirmDelete={handleConfirmDelete}
+      onCancelDelete={() => setDeletes(withoutQuestions)}
+      addValue={newSemester}
+      onAddValueChange={(value) => {
+        setNewSemester(value);
+        if (error) setError(null);
+      }}
+      onAdd={handleAddSemester}
+      isAdding={isAdding}
+      error={error}
+    />,
     document.body,
   );
 };

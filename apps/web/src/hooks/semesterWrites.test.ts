@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addDoc,
+  getCountFromServer,
   getDocs,
   updateDoc,
   writeBatch,
+  type AggregateQuerySnapshot,
   type DocumentReference,
   type QuerySnapshot,
   type WriteBatch,
 } from "firebase/firestore";
 import {
+  countAssessments,
   createSemester,
   deleteSemester,
   renameSemester,
@@ -24,6 +27,7 @@ vi.mock("firebase/firestore", () => ({
   addDoc: vi.fn(),
   collection: vi.fn((_db: unknown, ...segments: string[]) => ({ path: segments.join("/") })),
   doc: vi.fn((_db: unknown, ...segments: string[]) => ({ path: segments.join("/") })),
+  getCountFromServer: vi.fn(),
   getDocs: vi.fn(),
   updateDoc: vi.fn(),
   writeBatch: vi.fn(),
@@ -247,6 +251,28 @@ describe("semesterWrites", () => {
         { order: 2 },
       );
       expect(batch.commit).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("countAssessments", () => {
+    it("returns the server count for the semester's assessments collection", async () => {
+      vi.mocked(getCountFromServer).mockResolvedValueOnce({
+        data: () => ({ count: 24 }),
+      } as unknown as AggregateQuerySnapshot<{ count: never }>);
+
+      const count = await countAssessments("u1", "fall");
+
+      expect(count).toBe(24);
+      expect(getCountFromServer).toHaveBeenCalledWith({
+        path: "users/u1/semesters/fall/assessments",
+      });
+    });
+
+    it("rejects with the same error when the read fails", async () => {
+      const readError = new Error("unavailable");
+      vi.mocked(getCountFromServer).mockRejectedValueOnce(readError);
+
+      await expect(countAssessments("u1", "fall")).rejects.toBe(readError);
     });
   });
 
