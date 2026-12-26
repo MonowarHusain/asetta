@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleAlert, CloudUpload } from "lucide-react";
+import { courseToJoin } from "../../utils/courseSuggestions";
 import { formatDue, getDaysUntil } from "../../utils/dateUtils";
 import { currentGradeView } from "../../utils/gradeCalculations";
 import { countOf } from "../../utils/text";
@@ -19,6 +20,7 @@ import EmptyState from "../ui/EmptyState";
 import PanelHeader from "../ui/PanelHeader";
 import SaveStatus from "../ui/SaveStatus";
 import CourseMenu from "./CourseMenu";
+import MergeQuestion from "./MergeQuestion";
 
 const CoursesOverviewTable = ({
   courses,
@@ -33,41 +35,84 @@ const CoursesOverviewTable = ({
   const now = useNow();
   const [editingCourse, setEditingCourse] = useState<string | null>(null);
   const [editValue, setEditValue] = useState<string>("");
+  const [mergeInto, setMergeInto] = useState<string | null>(null);
   const [colorError, setColorError] = useState<string | null>(null);
   const [renameError, setRenameError] = useState<string | null>(null);
+  const returnFocusTo = useRef<string | null>(null);
+
+  const stopEditing = () => {
+    setEditingCourse(null);
+    setMergeInto(null);
+  };
 
   const { renameCourse, isRenaming } = useCourseRename(semesterId, {
-    onSuccess: () => setEditingCourse(null),
+    onSuccess: (_, newName) => {
+      if (mergeInto !== null) returnFocusTo.current = newName;
+      stopEditing();
+    },
+    onMergeQuestion: setMergeInto,
     onError: (error) => {
       console.error("Course rename failed:", error);
       setRenameError(error);
     },
   });
 
+  useEffect(() => {
+    const courseName = returnFocusTo.current;
+    if (editingCourse !== null || isRenaming || courseName === null) return;
+    returnFocusTo.current = null;
+    // Never taken from something the student has moved on to
+    if (document.activeElement !== document.body) return;
+    document.querySelector<HTMLElement>(`[data-course-menu="${CSS.escape(courseName)}"]`)?.focus();
+  }, [editingCourse, isRenaming]);
+
+  const cancelEdit = (courseName: string) => {
+    if (isRenaming) return;
+    returnFocusTo.current = courseName;
+    stopEditing();
+  };
+
   const handleEditStart = (courseName: string) => {
     setRenameError(null);
+    setMergeInto(null);
+    returnFocusTo.current = null;
     setEditingCourse(courseName);
     setEditValue(courseName);
   };
 
   const handleEditSubmit = async (oldName: string) => {
-    // Enter submits, then the field disables and blurs, which would submit again
-    if (isRenaming) return;
+    // Enter submits, then the field disables and blurs, which would submit again.
+    // Only Merge or Cancel answers an open question, so leaving the card or a second Enter can't.
+    if (isRenaming || mergeInto !== null) return;
     setRenameError(null);
     const newName = editValue.trim();
     if (newName === oldName.trim() || !newName) {
-      setEditingCourse(null);
+      stopEditing();
+      return;
+    }
+
+    const target = courseToJoin(
+      courses.map((course) => course.courseName),
+      oldName,
+      newName,
+    );
+    if (target !== null) {
+      setMergeInto(target);
       return;
     }
 
     await renameCourse(oldName, newName);
   };
 
+  const handleMerge = async (oldName: string) => {
+    if (isRenaming || mergeInto === null) return;
+    setRenameError(null);
+    await renameCourse(oldName, mergeInto, true);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent, courseName: string) => {
     if (e.key === "Enter") {
       handleEditSubmit(courseName);
-    } else if (e.key === "Escape") {
-      setEditingCourse(null);
     }
   };
 
@@ -156,18 +201,29 @@ const CoursesOverviewTable = ({
                     }
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === "Escape") setEditingCourse(null);
+                    if (e.key === "Escape") cancelEdit(course.courseName);
                   }}
                 >
                   <Input
                     value={editValue}
-                    onChange={(e) => setEditValue(e.target.value)}
+                    onChange={(e) => {
+                      setEditValue(e.target.value);
+                      setMergeInto(null);
+                    }}
                     onKeyDown={(e) => handleKeyDown(e, course.courseName)}
                     className="h-9"
                     aria-label="Course name"
                     autoFocus
                     disabled={isRenaming}
                   />
+                  {mergeInto !== null && (
+                    <MergeQuestion
+                      course={mergeInto}
+                      isMerging={isRenaming}
+                      onMerge={() => handleMerge(course.courseName)}
+                      onCancel={() => cancelEdit(course.courseName)}
+                    />
+                  )}
                   <div className="mt-3">
                     <CourseColorPicker
                       value={color}

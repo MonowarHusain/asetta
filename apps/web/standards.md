@@ -159,7 +159,9 @@ All new code follows these.
   the same way (`assessmentFromDoc`), so the listener's query never sorts by it: `orderBy` leaves
   out docs without the field. On read, `useSemesterAssessments` passes docs through `settleBestOf`
   (`utils/bestOf.ts`), which resolves each group's count by majority (larger on a tie) and counts
-  its live size (`of`).
+  its live size (`of`). A best-of group is its course and its exact label, so merging two courses
+  gives a renamed course's group a new key when the other course has that label
+  (`utils/courseRename.ts`).
 - **An upload adds only what the semester doesn't have** (`newAssessments` in
   `lib/upload/alreadyThere.ts`): the same course, name and due date is the same assessment, and the
   saved one is never changed. One without a due date is matched by course and name alone, since its
@@ -789,6 +791,12 @@ key of the account's own (`utils/lastSemester.ts`).
 - **A card with its editor open is not a navigation surface**: the name's open button is not
   rendered while editing, so there is nothing to trigger navigation when clicking the card or
   releasing a color-canvas drag over it.
+- Renaming a course to one another course has (`courseToJoin`, the match the forms use) asks
+  first, in the card: "Merge into CIS 2750?", with Merge and Cancel (`tables/MergeQuestion`). Only
+  Merge answers yes: leaving the card, Enter in the field and Escape never merge, and the focus is
+  never moved to Merge. Cancel and Escape drop the edit and put the focus on the card's menu.
+  `renameCourse` checks again on the server's list and asks when it differs from what was agreed
+  (`planCourseRename`).
 - Under the name, what's next: the assignment (`font-medium`, truncated), then its urgency and date
   in `text-meta`, and "{n} overdue" in `text-destructive` when there is any. With nothing upcoming:
   `text-success` "All done" when nothing is pending, else a muted "Nothing due next".
@@ -809,8 +817,8 @@ key of the account's own (`utils/lastSemester.ts`).
   mid-range steps in spectral order, chosen to read on both themes; also the picker's
   quick-picks; never reorder them, or hash defaults would shuffle). Defaults are derived, never
   written; explicit choices survive a rename. Renamed to a name another course has, the course
-  joins it: that course's color and target grade win, and the renamed one's fill in only what it
-  lacks (`utils/coursePreferences.ts`).
+  joins it once the student agrees: that course's color and target grade win, and the renamed one's
+  fill in only what it lacks (`utils/coursePreferences.ts`).
 - **The dot recipe** (`ui/CourseColorDot`): `size-2 rounded-full` beside the course name,
   `aria-hidden`: decorative reinforcement next to visible text, never the only identity
   carrier, never interactive, no tooltip. Course names keep their type role and text

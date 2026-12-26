@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { makeAssessment } from "@/test/assessments";
-import { courseSuggestions, coursesForEdit, matchingCourse } from "./courseSuggestions";
+import {
+  courseSuggestions,
+  courseToJoin,
+  coursesForEdit,
+  matchingCourse,
+} from "./courseSuggestions";
 
 const COURSES = ["CIS 3760", "CIS*1300", "MATH/STAT 2050", "PSYC 1000"];
 
@@ -81,5 +86,31 @@ describe("coursesForEdit", () => {
     const edited = makeAssessment({ id: "a1" });
     const sibling = makeAssessment({ id: "a2" });
     expect(coursesForEdit(COURSES, [edited, sibling], edited)).toEqual(COURSES);
+  });
+});
+
+describe("courseToJoin", () => {
+  it("returns the other course's own name when another spelling matches it", () => {
+    expect(courseToJoin(["CIS 2750", "PSYC 1000"], "PSYC 1000", "cis2750")).toBe("CIS 2750");
+    expect(courseToJoin(COURSES, "PSYC 1000", "cis-3760")).toBe("CIS 3760");
+  });
+
+  it("returns null when correcting a course's own capitals or spacing", () => {
+    expect(courseToJoin(["cis 3760", "PSYC 1000"], "cis 3760", "CIS 3760")).toBeNull();
+    expect(courseToJoin(COURSES, "CIS 3760", "cis3760")).toBeNull();
+  });
+
+  it("returns null for a new name", () => {
+    expect(courseToJoin(COURSES, "PSYC 1000", "CIS 4010")).toBeNull();
+  });
+
+  it("prefers the exact spelling when two other courses match, else the first in the list", () => {
+    const courses = ["PSYC 1000", "CIS 3760", "CIS3760"];
+    expect(courseToJoin(courses, "PSYC 1000", "CIS3760")).toBe("CIS3760");
+    expect(courseToJoin(courses, "PSYC 1000", "cis-3760")).toBe("CIS 3760");
+  });
+
+  it("returns a twin spelling when the semester already holds both", () => {
+    expect(courseToJoin(["CIS 3760", "CIS3760"], "CIS3760", "cis 3760")).toBe("CIS 3760");
   });
 });

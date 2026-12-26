@@ -15,6 +15,13 @@ export function matchingCourse(courses: string[], typed: string): string | null 
   return courses.find((course) => courseKey(course) === key) ?? null;
 }
 
+/** The other course a rename to `typed` would join, or null when `from` only gets a new name. */
+export const courseToJoin = (courses: string[], from: string, typed: string): string | null =>
+  matchingCourse(
+    courses.filter((course) => course !== from),
+    typed,
+  );
+
 export interface CourseSuggestions {
   courses: string[];
   /** The typed name, when no course has it yet. */

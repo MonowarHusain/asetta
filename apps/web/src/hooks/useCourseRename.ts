@@ -1,18 +1,25 @@
 import { useState, useCallback } from "react";
-import { writeBatch, getDocs, query, where, getDoc, limit } from "firebase/firestore";
+import { writeBatch, getDocsFromServer, query, orderBy, getDoc, doc } from "firebase/firestore";
 import { db } from "../lib/firestore";
 import { useAuth } from "../contexts/AuthContext";
-import { getAssessmentsRef, getCoursePreferencesDocRef } from "../lib/firebaseUtils";
+import {
+  getAssessmentsRef,
+  getAssessmentDocRef,
+  getCoursePreferencesDocRef,
+} from "../lib/firebaseUtils";
 import { mergeCoursePreferences } from "../utils/coursePreferences";
 import { validateCourseName } from "../utils/courseName";
+import { assessmentFromDoc } from "../utils/semesterAssessments";
+import { planCourseRename } from "../utils/courseRename";
 
 interface UseCourseRenameOptions {
   onSuccess?: (oldName: string, newName: string) => void;
+  onMergeQuestion?: (course: string) => void;
   onError?: (error: string) => void;
 }
 
 interface UseCourseRenameReturn {
-  renameCourse: (oldName: string, newName: string) => Promise<void>;
+  renameCourse: (oldName: string, newName: string, isAgreed?: boolean) => Promise<void>;
   isRenaming: boolean;
   error: string | null;
 }
@@ -22,12 +29,12 @@ export const useCourseRename = (
   options: UseCourseRenameOptions = {},
 ): UseCourseRenameReturn => {
   const { user } = useAuth();
-  const { onSuccess, onError } = options;
+  const { onSuccess, onMergeQuestion, onError } = options;
   const [isRenaming, setIsRenaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const renameCourse = useCallback(
-    async (oldName: string, newName: string) => {
+    async (oldName: string, newName: string, isAgreed = false) => {
       if (!user || !semesterId) {
         const errorMsg = "User not authenticated or semester not selected";
         setError(errorMsg);
@@ -43,9 +50,8 @@ export const useCourseRename = (
       }
 
       const trimmedNewName = newName.trim();
-      const trimmedOldName = oldName.trim();
 
-      if (trimmedOldName === trimmedNewName) {
+      if (oldName === trimmedNewName) {
         const errorMsg = "New course name must be different from current name";
         setError(errorMsg);
         onError?.(errorMsg);
@@ -58,34 +64,46 @@ export const useCourseRename = (
       try {
         const assessmentsRef = getAssessmentsRef(user.uid, semesterId);
         // The preferences doc's ID comes from the course name, so the doc moves to the new ID
-        const oldPrefsRef = getCoursePreferencesDocRef(user.uid, semesterId, trimmedOldName);
+        const oldPrefsRef = getCoursePreferencesDocRef(user.uid, semesterId, oldName);
         const newPrefsRef = getCoursePreferencesDocRef(user.uid, semesterId, trimmedNewName);
 
         // A failed read fails the rename, or a course would lose its color and target
-        const [assessmentsSnapshot, sameNameSnapshot, oldPrefsDoc, newPrefsDoc] = await Promise.all(
-          [
-            getDocs(query(assessmentsRef, where("courseName", "==", trimmedOldName))),
-            getDocs(query(assessmentsRef, where("courseName", "==", trimmedNewName), limit(1))),
-            getDoc(oldPrefsRef),
-            getDoc(newPrefsRef),
-          ],
+        const [snapshot, oldPrefsDoc, newPrefsDoc] = await Promise.all([
+          // Sorted so that it is a query of its own: the live listener answers the plain one at
+          // once, and after sleep it can be behind. From the server, so an offline copy can't
+          // decide a merge.
+          getDocsFromServer(query(assessmentsRef, orderBy("courseName"))),
+          getDoc(oldPrefsRef),
+          getDoc(newPrefsRef),
+        ]);
+
+        const plan = planCourseRename(
+          snapshot.docs.map((found) => assessmentFromDoc(found.id, found.data())),
+          oldName,
+          trimmedNewName,
+          isAgreed,
+          () => doc(assessmentsRef).id,
         );
+        if ("ask" in plan) {
+          onMergeQuestion?.(plan.ask);
+          return;
+        }
 
         const batch = writeBatch(db);
-        assessmentsSnapshot.forEach((assessmentDoc) => {
-          batch.update(assessmentDoc.ref, { courseName: trimmedNewName });
-        });
+        for (const { id, ...fields } of plan.moves) {
+          batch.update(getAssessmentDocRef(user.uid, semesterId, id), fields);
+        }
 
         if (oldPrefsDoc.exists()) {
           // A preferences doc outlives its course's last assessment, so one alone isn't a course
-          const existing = sameNameSnapshot.empty ? undefined : newPrefsDoc.data();
+          const existing = plan.joinsCourse ? newPrefsDoc.data() : undefined;
           batch.set(newPrefsRef, mergeCoursePreferences(existing, oldPrefsDoc.data()));
           batch.delete(oldPrefsRef);
         }
 
         await batch.commit();
 
-        onSuccess?.(trimmedOldName, trimmedNewName);
+        onSuccess?.(oldName, trimmedNewName);
       } catch (err) {
         console.error("Error renaming course:", err);
         const errorMsg = "Couldn't rename the course. Try again.";
@@ -95,7 +113,7 @@ export const useCourseRename = (
         setIsRenaming(false);
       }
     },
-    [user, semesterId, onSuccess, onError],
+    [user, semesterId, onSuccess, onMergeQuestion, onError],
   );
 
   return {

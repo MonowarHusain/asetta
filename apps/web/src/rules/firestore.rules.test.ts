@@ -11,7 +11,9 @@ import { makeAssessment } from "@/test/assessments";
 import type { Assessment } from "@/types/assessment";
 import { checkEdit, editChanges, editValues, type EditValues } from "../utils/assessmentEdit";
 import { mergeCoursePreferences } from "../utils/coursePreferences";
+import { planCourseRename } from "../utils/courseRename";
 import { restorableAssessment } from "../utils/restoreAssessment";
+import { assessmentFromDoc } from "../utils/semesterAssessments";
 import { sampleDocs } from "../../scripts/sample-student.mjs";
 import { deleteApp, initializeApp, type FirebaseApp } from "firebase/app";
 import {
@@ -23,14 +25,14 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   getFirestore,
-  limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
   setLogLevel,
   updateDoc,
-  where,
   writeBatch,
   type Firestore,
 } from "firebase/firestore";
@@ -949,20 +951,33 @@ describe("users/{uid}/semesters/{semesterId}/coursePreferences/{prefsId}", () =>
     semesterId: string,
     from: { name: string; id: string },
     to: { name: string; id: string },
+    isAgreed = false,
   ) {
     const assessments = collection(db, "users", uid, "semesters", semesterId, "assessments");
-    const [matches, sameName, oldPrefs, newPrefs] = await Promise.all([
-      getDocs(query(assessments, where("courseName", "==", from.name))),
-      getDocs(query(assessments, where("courseName", "==", to.name), limit(1))),
+    const [snapshot, oldPrefs, newPrefs] = await Promise.all([
+      getDocsFromServer(query(assessments, orderBy("courseName"))),
       getDoc(prefsRef(db, uid, semesterId, from.id)),
       getDoc(prefsRef(db, uid, semesterId, to.id)),
     ]);
+    const plan = planCourseRename(
+      snapshot.docs.map((found) => assessmentFromDoc(found.id, found.data())),
+      from.name,
+      to.name,
+      isAgreed,
+      () => doc(assessments).id,
+    );
+    if ("ask" in plan) return plan;
     const batch = writeBatch(db);
-    matches.forEach((snapshot) => batch.update(snapshot.ref, { courseName: to.name }));
-    const existing = sameName.empty ? undefined : newPrefs.data();
-    batch.set(newPrefs.ref, mergeCoursePreferences(existing, oldPrefs.data()!));
-    batch.delete(oldPrefs.ref);
+    for (const { id, ...fields } of plan.moves) {
+      batch.update(doc(assessments, id), fields);
+    }
+    if (oldPrefs.exists()) {
+      const existing = plan.joinsCourse ? newPrefs.data() : undefined;
+      batch.set(newPrefs.ref, mergeCoursePreferences(existing, oldPrefs.data()));
+      batch.delete(oldPrefs.ref);
+    }
     await batch.commit();
+    return plan;
   }
 
   it("allows a course rename: assessments and the preferences move (useCourseRename)", async () => {
@@ -1000,6 +1015,7 @@ describe("users/{uid}/semesters/{semesterId}/coursePreferences/{prefsId}", () =>
       semesterId,
       { name: "MATH 2050", id: "MATH 2050" },
       { name: "STAT 2050", id: "STAT 2050" },
+      true,
     );
 
     const [oldSnap, newSnap] = await Promise.all([
@@ -1008,6 +1024,89 @@ describe("users/{uid}/semesters/{semesterId}/coursePreferences/{prefsId}", () =>
     ]);
     expect(oldSnap.exists).toBe(false);
     expect(newSnap.data()).toEqual({ color: "#B45309", targetGrade: 75 });
+  });
+
+  it("allows merging two courses with the same best-of group label under separate keys (useCourseRename)", async () => {
+    const { uid, db } = newUser();
+    const semesterId = await seedSemester(uid);
+    const movedFirst = await seedAssessment(uid, semesterId, {
+      courseName: "MATH 2050",
+      assignmentName: "Quiz 1",
+      bestOf: { group: "quizzes", count: 2 },
+    });
+    const movedSecond = await seedAssessment(uid, semesterId, {
+      courseName: "MATH 2050",
+      assignmentName: "Quiz 2",
+      bestOf: { group: "quizzes", count: 2 },
+    });
+    const kept = await seedAssessment(uid, semesterId, {
+      courseName: "STAT 2050",
+      assignmentName: "Quiz 1",
+      bestOf: { group: "quizzes", count: 3 },
+    });
+
+    await renameCourse(
+      db,
+      uid,
+      semesterId,
+      { name: "MATH 2050", id: "MATH 2050" },
+      { name: "STAT 2050", id: "STAT 2050" },
+      true,
+    );
+
+    const [movedFirstSnap, movedSecondSnap, keptSnap] = await Promise.all([
+      admin.doc(`users/${uid}/semesters/${semesterId}/assessments/${movedFirst}`).get(),
+      admin.doc(`users/${uid}/semesters/${semesterId}/assessments/${movedSecond}`).get(),
+      admin.doc(`users/${uid}/semesters/${semesterId}/assessments/${kept}`).get(),
+    ]);
+    expect(movedFirstSnap.get("courseName")).toBe("STAT 2050");
+    expect(movedSecondSnap.get("courseName")).toBe("STAT 2050");
+    expect(keptSnap.get("bestOf")).toEqual({ group: "quizzes", count: 3 });
+    expect(movedFirstSnap.get("bestOf")).toEqual(movedSecondSnap.get("bestOf"));
+    expect(movedFirstSnap.get("bestOf").count).toBe(2);
+    expect(movedFirstSnap.get("bestOf").group).not.toBe("quizzes");
+  });
+
+  it("leaves assessments and preferences unchanged when a merge wasn't agreed (useCourseRename)", async () => {
+    const { uid, db } = newUser();
+    const semesterId = await seedSemester(uid);
+    const fromId = await seedAssessment(uid, semesterId, {
+      courseName: "MATH 2050",
+      bestOf: { group: "quizzes", count: 2 },
+    });
+    const toId = await seedAssessment(uid, semesterId, {
+      courseName: "STAT 2050",
+      bestOf: { group: "quizzes", count: 3 },
+    });
+    await admin
+      .doc(`users/${uid}/semesters/${semesterId}/coursePreferences/MATH 2050`)
+      .set({ color: "#2563EB", targetGrade: 75 });
+    await admin
+      .doc(`users/${uid}/semesters/${semesterId}/coursePreferences/STAT 2050`)
+      .set({ color: "#B45309" });
+
+    const result = await renameCourse(
+      db,
+      uid,
+      semesterId,
+      { name: "MATH 2050", id: "MATH 2050" },
+      { name: "STAT 2050", id: "STAT 2050" },
+      false,
+    );
+    expect(result).toEqual({ ask: "STAT 2050" });
+
+    const [fromSnap, toSnap, oldPrefsSnap, newPrefsSnap] = await Promise.all([
+      admin.doc(`users/${uid}/semesters/${semesterId}/assessments/${fromId}`).get(),
+      admin.doc(`users/${uid}/semesters/${semesterId}/assessments/${toId}`).get(),
+      admin.doc(`users/${uid}/semesters/${semesterId}/coursePreferences/MATH 2050`).get(),
+      admin.doc(`users/${uid}/semesters/${semesterId}/coursePreferences/STAT 2050`).get(),
+    ]);
+    expect(fromSnap.get("courseName")).toBe("MATH 2050");
+    expect(fromSnap.get("bestOf")).toEqual({ group: "quizzes", count: 2 });
+    expect(toSnap.get("courseName")).toBe("STAT 2050");
+    expect(toSnap.get("bestOf")).toEqual({ group: "quizzes", count: 3 });
+    expect(oldPrefsSnap.data()).toEqual({ color: "#2563EB", targetGrade: 75 });
+    expect(newPrefsSnap.data()).toEqual({ color: "#B45309" });
   });
 
   it("allows the rename's empty doc, when the old one held no valid value", async () => {
