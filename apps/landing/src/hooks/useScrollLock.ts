@@ -1,7 +1,6 @@
 import { useLayoutEffect } from "react";
 
-/* Overlays can stack, so they share one lock: the page stays locked until the last one
-   closes. */
+/* Overlays share one lock: the page stays locked until the last one closes. */
 let openOverlays = 0;
 
 function lockPage() {

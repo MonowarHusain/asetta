@@ -3,25 +3,49 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Check, GripVertical, Pencil, Trash2, X } from "lucide-react";
 import { Semester } from "@/types/semester";
+import type { SemesterDelete } from "@/utils/semesterDelete";
 import { cn } from "@/lib/utils";
 import { Input } from "../../ui/input";
 import { Button } from "../../ui/button";
+import DeleteSemesterQuestion from "./DeleteSemesterQuestion";
 
 interface SortableSemesterProps {
   semester: Semester;
   isSelected: boolean;
   onEdit: (id: string, name: string) => Promise<boolean>;
-  onDelete: (id: string) => void;
+  deletion?: SemesterDelete;
+  onAskDelete: (id: string) => void;
+  onConfirmDelete: (id: string) => void;
+  onCancelDelete: () => void;
 }
 
 /** Draggable row in the Manage Semesters modal with inline rename. */
-function SortableSemester({ semester, isSelected, onEdit, onDelete }: SortableSemesterProps) {
+function SortableSemester({
+  semester,
+  isSelected,
+  onEdit,
+  deletion,
+  onAskDelete,
+  onConfirmDelete,
+  onCancelDelete,
+}: SortableSemesterProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: semester.id,
   });
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(semester.name);
   const editInputRef = useRef<HTMLInputElement>(null);
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
+
+  const isAsked = deletion !== undefined;
+  const wasAsked = useRef(false);
+  useEffect(() => {
+    // Only a lost focus: another row's question, or the field being typed in, keeps it
+    if (wasAsked.current && !isAsked && document.activeElement === document.body) {
+      deleteButtonRef.current?.focus();
+    }
+    wasAsked.current = isAsked;
+  }, [isAsked]);
 
   useEffect(() => {
     if (isEditing && editInputRef.current) {
@@ -62,94 +86,109 @@ function SortableSemester({ semester, isSelected, onEdit, onDelete }: SortableSe
       ref={setNodeRef}
       style={style}
       className={cn(
-        "flex items-center justify-between gap-2 rounded-card card-p-3 bg-secondary/50 py-2 transition-colors hover:bg-accent/50",
+        "flex items-center justify-between gap-2 rounded-card card-p-3 bg-secondary/50 py-2 transition-colors",
+        !isAsked && "hover:bg-accent/50",
         isDragging && "bg-accent shadow-lg",
       )}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        {/* touch-none: otherwise the browser takes a finger's drag as a scroll and cancels it.
-            Only here, so the list still scrolls from the rest of the row. */}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="-ml-1.5 cursor-move touch-none text-muted-foreground"
-          aria-label={`Reorder ${semester.name}`}
-          {...attributes}
-          {...listeners}
-        >
-          <GripVertical aria-hidden />
-        </Button>
-        {isEditing ? (
-          <div className="flex min-w-0 flex-1 items-center gap-1">
-            <Input
-              ref={editInputRef}
-              type="text"
-              value={editValue}
-              onChange={(e) => setEditValue(e.target.value)}
-              onKeyDown={handleKeyDown}
-              onClick={(e) => e.stopPropagation()}
-              aria-label={`New name for ${semester.name}`}
-              className="h-8 min-w-0 flex-1 bg-card px-2 text-body"
-            />
+      {deletion ? (
+        <DeleteSemesterQuestion
+          name={semester.name}
+          deletion={deletion}
+          onCancel={onCancelDelete}
+          onConfirm={() => onConfirmDelete(semester.id)}
+        />
+      ) : (
+        <>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {/* touch-none: otherwise the browser takes a finger's drag as a scroll and cancels it.
+                Only here, so the list still scrolls from the rest of the row. */}
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
-              className="text-primary"
-              onClick={handleEditSave}
-              aria-label="Save name"
+              className="-ml-1.5 cursor-move touch-none text-muted-foreground"
+              aria-label={`Reorder ${semester.name}`}
+              {...attributes}
+              {...listeners}
             >
-              <Check aria-hidden />
+              <GripVertical aria-hidden />
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground"
-              onClick={handleEditCancel}
-              aria-label="Cancel rename"
-            >
-              <X aria-hidden />
-            </Button>
-          </div>
-        ) : (
-          <>
-            <span className="truncate text-body font-medium text-foreground">{semester.name}</span>
-            {isSelected && (
-              <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-meta font-medium text-primary">
-                Current
-              </span>
+            {isEditing ? (
+              <div className="flex min-w-0 flex-1 items-center gap-1">
+                <Input
+                  ref={editInputRef}
+                  type="text"
+                  value={editValue}
+                  onChange={(e) => setEditValue(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  onClick={(e) => e.stopPropagation()}
+                  aria-label={`New name for ${semester.name}`}
+                  className="h-8 min-w-0 flex-1 bg-card px-2 text-body"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-primary"
+                  onClick={handleEditSave}
+                  aria-label="Save name"
+                >
+                  <Check aria-hidden />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground"
+                  onClick={handleEditCancel}
+                  aria-label="Cancel rename"
+                >
+                  <X aria-hidden />
+                </Button>
+              </div>
+            ) : (
+              <>
+                <span className="truncate text-body font-medium text-foreground">
+                  {semester.name}
+                </span>
+                {isSelected && (
+                  <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-meta font-medium text-primary">
+                    Current
+                  </span>
+                )}
+              </>
             )}
-          </>
-        )}
-      </div>
-      {!isEditing && (
-        <div className="flex shrink-0 items-center">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground hover:text-foreground"
-            onClick={() => {
-              setIsEditing(true);
-              setEditValue(semester.name);
-            }}
-            aria-label={`Rename ${semester.name}`}
-          >
-            <Pencil aria-hidden />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground hover:text-destructive"
-            onClick={() => onDelete(semester.id)}
-            aria-label={`Delete ${semester.name}`}
-          >
-            <Trash2 aria-hidden />
-          </Button>
-        </div>
+          </div>
+          {!isEditing && (
+            <div className="flex shrink-0 items-center">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  setIsEditing(true);
+                  setEditValue(semester.name);
+                }}
+                aria-label={`Rename ${semester.name}`}
+              >
+                <Pencil aria-hidden />
+              </Button>
+              <Button
+                ref={deleteButtonRef}
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground hover:text-destructive"
+                onClick={() => onAskDelete(semester.id)}
+                aria-label={`Delete ${semester.name}`}
+              >
+                <Trash2 aria-hidden />
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

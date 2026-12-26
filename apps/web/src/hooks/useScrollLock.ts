@@ -1,7 +1,7 @@
 import { useLayoutEffect } from "react";
 
-/* Overlays stack (a confirmation over the semesters modal, the link dialog over the notes
-   modal), so they share one lock: the page stays locked until the last one closes. */
+/* One lock, counted: a dialog never opens from a dialog, but an upload can finish while one is
+   open and show its result. The page stays locked until the last one closes. */
 let openOverlays = 0;
 
 function lockPage() {

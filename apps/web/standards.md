@@ -63,7 +63,8 @@ All new code follows these.
   passed down as `DashboardData` through `useDashboardData`, which is null while anything it needs
   loads: `isDashboardLoading`, where semesters that aren't in yet count as loading). Tabs derive their views from it; no tab reads assessments
   with `getDocs` or refreshes another tab by hand. Listing docs in order to write them (course
-  rename, semester delete) is the only exception.
+  rename, semester delete) is the only exception. The question before a semester delete counts them
+  on the server (`countAssessments`), since only the open semester has a listener.
 - **Semester writes live in `hooks/semesterWrites.ts`**, shared by Manage semesters and onboarding.
   Deleting a semester removes its assessments and `coursePreferences` in the same batch; any new
   subcollection under a semester joins `deleteSemester` in the same change, or deleted semesters
@@ -1027,12 +1028,19 @@ key of the account's own (`utils/lastSemester.ts`).
   `role="dialog" aria-modal`. **No entrance animation**: overlays appear instantly (pop/scale
   effects read as tacky; founder decision).
 - **Every overlay locks the page with `useScrollLock`** (`hooks/useScrollLock.ts`; pass `isOpen`
-  when the overlay stays mounted while closed). Overlays share the lock, so stacked ones keep the
-  page locked until the last closes. It swaps the page's scrollbar strip for body padding, so the
-  backdrop covers the whole window and nothing behind it moves; a fixed full-width bar keeps its
-  width with `right-[var(--scroll-lock-strip,0px)]` in place of `inset-x-0` (the mobile bottom
-  nav). Never set `overflow` on `body` or `html` by hand. The landing site has an identical copy
-  of the hook (the apps share no code); change both together.
+  when the overlay stays mounted while closed). Overlays share the lock, because an upload can
+  finish and show its result while a dialog is open; the page stays locked until the last closes.
+  It swaps the page's scrollbar strip for body padding, so the backdrop covers the whole window and
+  nothing behind it moves; a fixed full-width bar keeps its width with
+  `right-[var(--scroll-lock-strip,0px)]` in place of `inset-x-0` (the mobile bottom nav). Never
+  set `overflow` on `body` or `html` by hand. The landing site has an identical copy of the hook
+  (the apps share no code); change both together.
+- **A dialog never opens from a dialog.** A question inside one takes the place of what asked it:
+  the row turns into it (`semester-tabs/DeleteSemesterQuestion`), or the dialog's content and title
+  do (`CalendarLinkDialog`), with "Cancel" as the way back. Escape, Back and a click on the backdrop
+  leave the question first, then the dialog; the X closes the dialog. Opening a question moves the
+  focus to it, and leaving it gives the focus back to the button that asked. While a delete runs,
+  nothing closes the dialog.
 - **One surface owns one concept, one entry point opens it.** Creation and management of the
   same object live in the SAME overlay (the Semesters modal has the add input at top, never a
   separate floating input). The semester menu keeps its single "Manage semesters" item, never two
@@ -1041,9 +1049,9 @@ key of the account's own (`utils/lastSemester.ts`).
 - **A dialog keeps the keyboard** (`hooks/useDialogFocus.ts`): it opens with the focus inside, Tab goes
   around, Escape closes, and the focus goes back to what opened it, or to the menu's button when a
   menu item opened it (the item is gone by then). Back and Forward close an open dialog or menu
-  (`hooks/useCloseOnBack.ts`), because a hidden tab stays mounted. Every dialog has it; pass `isOpen`
-  when the dialog stays mounted while closed, which also keeps it from reading `document` on the
-  server.
+  (`hooks/useCloseOnBack.ts`), because a hidden tab stays mounted. The page has already moved by
+  then: no dialog adds a history entry. Every dialog uses the hook; pass `isOpen` when the dialog
+  stays mounted while closed, which also keeps it from reading `document` on the server.
 - A dialog that can grow past the window (a form in `DayDialog`) scrolls inside itself
   (`max-h-[calc(100dvh-2rem)] overflow-y-auto`), so its buttons are never out of reach.
 - Menus are above dialogs (`z-200` over `z-150`), since a dialog can hold one.
@@ -1059,14 +1067,15 @@ key of the account's own (`utils/lastSemester.ts`).
   delete (`hooks/deleteUndo.ts`). The notice takes the focus, since the row is gone; other notices
   leave after 8 seconds, except while the pointer rests on them or the keyboard brought the student
   there (then they wait for them, and Escape closes them).
-- Confirmation dialogs, where a step can't be undone (leaving onboarding, deleting a semester), are
-  `common/ConfirmationModal` (recipe panel, ghost Cancel + filled confirm; `variant="danger"` maps to
-  the destructive button). No decorative icons in confirmations. Deleting the account is the one
+- A step that can't be undone asks first. Over a page (leaving onboarding) that is
+  `common/ConfirmationModal` (recipe panel, ghost Cancel + filled confirm); inside a dialog it is a
+  question in place (above), with a ghost Cancel and a `destructive` button when it deletes or turns
+  something off. No decorative icons in confirmations. Deleting the account is the one
   that asks for more than a click, so it has its own dialog on the same recipe
   (`settings/DeleteAccountDialog`, "Settings page").
 - **A dialog shows a failed action inside itself** with an inline `role="alert"` message (or a
-  destructive `Alert` where it is already loaded), never with `alert()`. Close a stacked
-  confirmation first so its backdrop doesn't cover the message.
+  destructive `Alert` where it is already loaded), never with `alert()`. When a row asked, the
+  message shows in that row.
 - Modals that must escape a stacking context (`ExtractionSuccessModal`,
   `ApiLimitReachedModal`) portal to `document.body`; recipe `z-150` still applies.
 - Content-listing overlays (e.g. `DayDialog`) may widen to `max-w-lg`; `max-w-sm` is the

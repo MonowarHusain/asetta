@@ -1,7 +1,8 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import dynamic, { type DynamicOptionsLoadingProps } from "next/dynamic";
 import { Loader2, Plus, X } from "lucide-react";
 import { Semester } from "@/types/semester";
+import type { SemesterDeletes } from "@/utils/semesterDelete";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import LoadingSpinner from "../../ui/LoadingSpinner";
@@ -42,9 +43,13 @@ interface ManageSemestersModalProps {
   semesters: Semester[];
   selectedSemester: string;
   onClose: () => void;
+  onDismiss: () => void;
   onReorder: (reordered: Semester[]) => void;
   onEdit: (id: string, name: string) => Promise<boolean>;
-  onDelete: (id: string) => void;
+  deletes: SemesterDeletes;
+  onAskDelete: (id: string) => void;
+  onConfirmDelete: (id: string) => void;
+  onCancelDelete: () => void;
   /** Add flow lives inside this modal: one surface owns all semester management */
   addValue: string;
   onAddValueChange: (value: string) => void;
@@ -58,9 +63,13 @@ const ManageSemestersModal = ({
   semesters,
   selectedSemester,
   onClose,
+  onDismiss,
   onReorder,
   onEdit,
-  onDelete,
+  deletes,
+  onAskDelete,
+  onConfirmDelete,
+  onCancelDelete,
   addValue,
   onAddValueChange,
   onAdd,
@@ -69,12 +78,17 @@ const ManageSemestersModal = ({
 }: ManageSemestersModalProps) => {
   useScrollLock();
   const dialogRef = useRef<HTMLDivElement>(null);
-  useDialogFocus(dialogRef, onClose, true);
+  useDialogFocus(dialogRef, onDismiss, true);
+
+  // A deleted semester takes the focused row with it, and Escape only works from inside the dialog
+  useEffect(() => {
+    if (document.activeElement === document.body) dialogRef.current?.focus();
+  }, [semesters, deletes]);
 
   return (
     <div
       className="fixed inset-0 z-150 flex items-center justify-center bg-black/60 p-4"
-      onClick={onClose}
+      onClick={onDismiss}
     >
       <div
         className="w-full max-w-sm surface-30 surface-inset-5 bg-card shadow-lg outline-hidden"
@@ -93,6 +107,7 @@ const ManageSemestersModal = ({
             size="icon-sm"
             className="text-muted-foreground"
             onClick={onClose}
+            disabled={semesters.some(({ id }) => deletes[id]?.step === "deleting")}
             aria-label="Close"
           >
             <X aria-hidden />
@@ -138,7 +153,10 @@ const ManageSemestersModal = ({
               selectedSemester={selectedSemester}
               onReorder={onReorder}
               onEdit={onEdit}
-              onDelete={onDelete}
+              deletes={deletes}
+              onAskDelete={onAskDelete}
+              onConfirmDelete={onConfirmDelete}
+              onCancelDelete={onCancelDelete}
             />
           )}
         </div>
