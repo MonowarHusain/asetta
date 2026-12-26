@@ -230,9 +230,9 @@ All new code follows these.
   retried, never marked done.
 - **A job is safe to run twice and to overlap with itself**: claim each side effect atomically
   before doing it (a transaction, or `create()` as in `welcomeEmails`), record the outcome, and
-  cap the retries. The reminder cron's guard is its server-only `notifications/{id}` records
-  (`lib/reminderCron.ts`); `nextReminderAt` and `timeZone` on the user doc are client-writable
-  scheduling hints, never a guard.
+  cap the retries. The reminder cron's guard is one server-only `notifications/{id}` record per
+  assessment and due date (`lib/reminderCron.ts`); `nextReminderAt` and `timeZone` on the user doc
+  are client-writable scheduling hints, never a guard.
 - **A scheduled job's cost follows the work that is due, not the user count**: query only
   what is due (`nextReminderAt`, the `reminderDueDates` range) and only the fields the job uses
   (`select`); put a full scan behind a `count()` that says it is needed; handle independent users

@@ -109,8 +109,8 @@ The repo is public (`P541M/asetta`). What its settings do:
   - **Throughput:** a run handles 10 due users at once (`USERS_AT_ONCE` in `lib/reminderCron.ts`),
     and sends each at most one email. For each user it lists the semesters, then reads, from every
     semester at once, only the assessments due in the range a reminder can come from
-    (`reminderDueDates`: the reminder day is today or one of the 2 catch-up days) and only the
-    fields a reminder uses. The run's emails share a pool of 3 Gmail connections
+    (`reminderDueDates`: today through N days on) and only the fields a reminder uses. The run's
+    emails share a pool of 3 Gmail connections
     (`createReminderMailer` in `lib/email.ts`), closed when the run ends. A run's time grows with
     the users due in it, not with the user count (measurements: "Baseline").
   - **A long run stops itself.** The route is cut off at 300 seconds, and a run cut off there saves no
@@ -120,11 +120,15 @@ The repo is public (`P541M/asetta`). What its settings do:
   - **A broken Gmail login holds reminders, it doesn't lose them.** The login is checked once per
     run, before the first reminder is claimed, and not at all when there is nothing to send. If it
     fails, or a Gmail setting is missing, the run counts no tries and looks at the same users about
-    20 minutes on, so their reminders go out once the login works, within the catch-up days below.
-  - A reminder belongs to a target day, N calendar days before the due date. From 9:30 that day
-    in the user's zone, runs send it until it has gone out, up to 2 days late, so a missed run
-    catches up. Never for an assessment that is already due, needs review, is Missed, or is
-    Submitted when the user opted out. "Due in N days" counts calendar days in the user's zone.
+    20 minutes on, so their reminders go out once the login works, until the work is due.
+  - One email per assessment per due date. A reminder belongs to a target day, N calendar days
+    before the due date. From 9:30 that day in the user's zone until the work is due, runs send it
+    unless a record says this assessment already had one for this due date, so a missed run or work
+    added close to its due date still gets one email. Adding or confirming work doesn't move
+    `nextReminderAt`, so its email goes out at the next 9:30; settings changes and onboarding set
+    `nextReminderAt` to now, so they apply at the next run. Never for an assessment that is already
+    due, needs review, is Missed, or is Submitted when the user opted out. "Due in N days" counts
+    calendar days in the user's zone.
 - **Gmail sends the reminders,** and caps an account at roughly 500 emails a day. That is enough for
   now. When a day's `sent` in `cronRuns` gets near the cap, move to an email provider.
 - **Where a reminder goes:** to the user doc's `email` when it is the account's sign-in
@@ -140,15 +144,18 @@ The repo is public (`P541M/asetta`). What its settings do:
   `confirmed`; a marker without `finishedAt` means a run died during the step: delete it and the
   next run redoes it (users already confirmed are skipped).
   [#78](https://github.com/P541M/asetta/issues/78) removes the step.
-- **Records:** one per reminder, `notifications/{uid}_{assessmentId}_{targetDay}`. A run claims all
-  of a user's unsent reminders in one transaction (status `sending`, with `attempts` and
-  `lastAttemptAt`) before sending, emails only those, then marks them all `sent` or `failed` (with
-  the error message) in one batch. Only `sent` blocks a reminder for good, so overlapping runs can't
-  both send one, and an assessment that comes due later the same day gets an email without the ones
-  already sent. A failed email is retried by a later run at least 20 minutes on, up to 3 attempts
-  for each reminder; a claim whose run died is taken over after 10 minutes. Older records keyed by
-  day count (`{uid}_{assessmentId}_{days}`) are still in the collection; nothing reads or deletes
-  them.
+- **Records:** one per assessment and due date, `notifications/{uid}_{assessmentId}_{targetDay}`
+  (with `_{dueDate}` added if another due date already holds that ID), storing `dueDate`. Runs look
+  records up by `assessmentId` (filtering to the user's `userId` in memory), matching `dueDate` on
+  new records and, on records without `dueDate`, matching when `targetDay + daysUntilDue` is within
+  0 to 2 days of the due date. A run claims all of a user's unsent reminders in one transaction
+  (status `sending`, with `attempts` and `lastAttemptAt`) before sending, emails only those, then
+  marks them all `sent` or `failed` (with the error message) in one batch. Only `sent` blocks a
+  reminder for good, so overlapping runs can't both send one, and an assessment that comes due later
+  the same day gets an email without the ones already sent. A failed email is retried by a later run
+  at least 20 minutes on, up to 3 attempts for each reminder; a claim whose run died is taken over
+  after 10 minutes. Older records keyed by day count (`{uid}_{assessmentId}_{days}`) are still in
+  the collection; nothing reads or deletes them.
 - **Run summary:** every run writes `cronRuns/{YYYY-MM-DD}`, keyed by the UTC day of the run.
   `runs`, `sent` and `failed` are that day's totals (`sent`, `failed` and `held` count emails, not
   the reminders in them); `sweptAt` is when that day's first run scheduled the users without a

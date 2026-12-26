@@ -1,7 +1,7 @@
 import type { Auth } from "firebase-admin/auth";
 import type { Firestore } from "firebase-admin/firestore";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fakeRecords, fakeStudent, runTime } from "@/test/reminders";
+import { fakeRecords, fakeStudent, runTime, storedRecord } from "@/test/reminders";
 import type { DueReminder } from "./reminderSchedule";
 
 // nodemailer is replaced by a fake Gmail, so nothing here opens a connection.
@@ -74,6 +74,7 @@ describe("sendReminders", () => {
       expect(records.get(recordId(id))).toMatchObject({
         assessmentId: id,
         assessmentTitle: `Lab ${id}`,
+        dueDate: "2026-10-21",
         status: "sent",
         attempts: 1,
       });
@@ -142,7 +143,11 @@ describe("sendReminders", () => {
 
   it("looks again for a reminder another run is busy with", async () => {
     const { db } = fakeRecords({
-      [recordId("a1")]: { status: "sending", attempts: 1, lastAttemptAt: runTime(0) },
+      [recordId("a1")]: storedRecord("u1", "a1", {
+        status: "sending",
+        attempts: 1,
+        lastAttemptAt: runTime(0),
+      }),
     });
     expect(await run(db, runTime(0), ["a1", "a2"])).toEqual({ status: "sent", retry: true });
     expect(emailed()).toEqual([["a2"]]);
@@ -168,7 +173,11 @@ describe("sendReminders", () => {
   });
 
   it("leaves the tries a reminder has already used as they were while the login fails", async () => {
-    const failed = { status: "failed", attempts: 2, lastAttemptAt: runTime(0) };
+    const failed = storedRecord("u1", "a1", {
+      status: "failed",
+      attempts: 2,
+      lastAttemptAt: runTime(0),
+    });
     const { db, records } = fakeRecords({ [recordId("a1")]: failed });
 
     login.mockRejectedValue(new Error("Invalid login"));
@@ -181,7 +190,9 @@ describe("sendReminders", () => {
   });
 
   it("checks no login and looks up no address when everything has gone out, or nothing is due", async () => {
-    const { db } = fakeRecords({ [recordId("a1")]: { status: "sent", attempts: 1 } });
+    const { db } = fakeRecords({
+      [recordId("a1")]: storedRecord("u1", "a1", { status: "sent", attempts: 1 }),
+    });
     const getRecipient = vi.fn(async () => "student@example.test");
     for (const reminders of [[reminder("a1")], []]) {
       expect(
@@ -479,5 +490,303 @@ describe("processUser", () => {
     expect(status).toBe("skipped");
     expect(getUser).not.toHaveBeenCalled();
     expect(student.updates).toEqual([nextMorning]);
+  });
+
+  describe("late reminders and one email per due date", () => {
+    const toronto = (month: number, day: number, hours = 9, minutes = 30) =>
+      new Date(Date.UTC(2026, month - 1, day, hours + 4, minutes));
+
+    const item = (id: string, dueDate: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      data: {
+        dueDate,
+        dueTime: "23:59",
+        status: "Not started",
+        assignmentName: `Lab ${id}`,
+        courseName: "CIS 3760",
+        ...extra,
+      },
+    });
+
+    const runStudent = (
+      db: Firestore,
+      now: Date,
+      options: Parameters<typeof fakeStudent>[1] = {},
+      uid = "u1",
+    ) => {
+      const { auth } = makeAuth();
+      const student = fakeStudent(uid, {
+        userData: { notificationDaysBefore: 7, ...options.userData },
+        ...options,
+      });
+      return processUser(db, auth, createReminderMailer(), student.doc, now);
+    };
+
+    it("sends once for work added inside the window, and nothing on later runs", async () => {
+      const { db, records } = fakeRecords();
+      const semesters = [[item("a1", "2026-10-21")]];
+
+      expect(await runStudent(db, runTime(0), { semesters })).toBe("sent");
+      expect(await runStudent(db, runTime(1), { semesters })).toBe("skipped");
+      expect(await runStudent(db, nextMorning, { semesters })).toBe("skipped");
+      expect(emailed()).toEqual([["a1"]]);
+      expect(records.get("u1_a1_2026-10-14")).toMatchObject({
+        dueDate: "2026-10-21",
+        status: "sent",
+      });
+    });
+
+    it("sends once when work is moved into the window, and nothing on later runs", async () => {
+      const { db } = fakeRecords();
+      expect(await runStudent(db, runTime(0), { semesters: [[item("a1", "2026-10-30")]] })).toBe(
+        "skipped",
+      );
+      const moved = [[item("a1", "2026-10-21")]];
+      expect(await runStudent(db, runTime(1), { semesters: moved })).toBe("sent");
+      expect(await runStudent(db, runTime(2), { semesters: moved })).toBe("skipped");
+      expect(await runStudent(db, nextMorning, { semesters: moved })).toBe("skipped");
+      expect(emailed()).toEqual([["a1"]]);
+    });
+
+    it("sends once when work inside the window is confirmed, and nothing on later runs", async () => {
+      const { db } = fakeRecords();
+      expect(
+        await runStudent(db, runTime(0), {
+          semesters: [[item("a1", "2026-10-21", { needsReview: true })]],
+        }),
+      ).toBe("skipped");
+      const confirmed = [[item("a1", "2026-10-21", { needsReview: false })]];
+      expect(await runStudent(db, nextMorning, { semesters: confirmed })).toBe("sent");
+      expect(await runStudent(db, toronto(10, 20, 10, 0), { semesters: confirmed })).toBe(
+        "skipped",
+      );
+      expect(await runStudent(db, toronto(10, 21, 9, 30), { semesters: confirmed })).toBe(
+        "skipped",
+      );
+      expect(emailed()).toEqual([["a1"]]);
+    });
+
+    it("sends one email listing all close work when reminders are turned on", async () => {
+      const { db } = fakeRecords();
+      const semesters = [[item("a1", "2026-10-20"), item("a2", "2026-10-21")]];
+
+      expect(
+        await runStudent(db, runTime(0), { userData: { emailNotifications: false }, semesters }),
+      ).toBe("skipped");
+      expect(
+        await runStudent(db, toronto(10, 19, 14, 0), {
+          userData: { emailNotifications: true },
+          semesters,
+        }),
+      ).toBe("sent");
+      expect(emailed()).toEqual([["a1", "a2"]]);
+    });
+
+    it("sends nothing when timing changes from 1 to 7 days after the email", async () => {
+      const { db } = fakeRecords();
+      const semesters = [[item("a1", "2026-10-20")]];
+
+      expect(
+        await runStudent(db, runTime(0), { userData: { notificationDaysBefore: 1 }, semesters }),
+      ).toBe("sent");
+      expect(
+        await runStudent(db, runTime(1), { userData: { notificationDaysBefore: 7 }, semesters }),
+      ).toBe("skipped");
+      expect(emailed()).toEqual([["a1"]]);
+    });
+
+    it("sends nothing when timing changes from 7 to 1 day after the email", async () => {
+      const { db } = fakeRecords();
+      const semesters = [[item("a1", "2026-10-26")]];
+
+      expect(
+        await runStudent(db, runTime(0), { userData: { notificationDaysBefore: 7 }, semesters }),
+      ).toBe("sent");
+      expect(
+        await runStudent(db, toronto(10, 25, 9, 30), {
+          userData: { notificationDaysBefore: 1 },
+          semesters,
+        }),
+      ).toBe("skipped");
+      expect(emailed()).toEqual([["a1"]]);
+    });
+
+    it("sends one more email when the due date moves, and nothing if moved back", async () => {
+      const { db } = fakeRecords();
+      expect(await runStudent(db, runTime(0), { semesters: [[item("a1", "2026-10-21")]] })).toBe(
+        "sent",
+      );
+      expect(await runStudent(db, runTime(1), { semesters: [[item("a1", "2026-10-23")]] })).toBe(
+        "sent",
+      );
+      expect(await runStudent(db, runTime(2), { semesters: [[item("a1", "2026-10-21")]] })).toBe(
+        "skipped",
+      );
+      expect(emailed()).toEqual([["a1"], ["a1"]]);
+    });
+
+    it("respects an undated sent record with the same timing and with a changed timing", async () => {
+      const { db } = fakeRecords({
+        "u1_a1_2026-10-19": {
+          userId: "u1",
+          assessmentId: "a1",
+          targetDay: "2026-10-19",
+          daysUntilDue: 2,
+          status: "sent",
+          attempts: 1,
+        },
+      });
+      const semesters = [[item("a1", "2026-10-21")]];
+
+      expect(
+        await runStudent(db, runTime(0), { userData: { notificationDaysBefore: 2 }, semesters }),
+      ).toBe("skipped");
+      expect(
+        await runStudent(db, runTime(1), { userData: { notificationDaysBefore: 7 }, semesters }),
+      ).toBe("skipped");
+      expect(emailed()).toEqual([]);
+    });
+
+    it("sends an email when an undated sent record's due date has moved 4 days later", async () => {
+      const { db } = fakeRecords({
+        "u1_a1_2026-10-19": {
+          userId: "u1",
+          assessmentId: "a1",
+          targetDay: "2026-10-19",
+          daysUntilDue: 2,
+          status: "sent",
+          attempts: 1,
+        },
+      });
+      expect(await runStudent(db, runTime(0), { semesters: [[item("a1", "2026-10-25")]] })).toBe(
+        "sent",
+      );
+      expect(emailed()).toEqual([["a1"]]);
+    });
+
+    it("caps an undated failed record with 2 tries on the same document", async () => {
+      const { db, records } = fakeRecords({
+        "u1_a1_2026-10-19": {
+          userId: "u1",
+          assessmentId: "a1",
+          targetDay: "2026-10-19",
+          daysUntilDue: 2,
+          status: "failed",
+          attempts: 2,
+          lastAttemptAt: runTime(0),
+        },
+      });
+      const semesters = [[item("a1", "2026-10-21")]];
+
+      sendMail.mockRejectedValueOnce(new Error("Mailbox unavailable"));
+      expect(await runStudent(db, runTime(1), { semesters })).toBe("failed");
+      expect(records.size).toBe(1);
+      expect(records.get("u1_a1_2026-10-19")).toMatchObject({
+        dueDate: "2026-10-21",
+        status: "failed",
+        attempts: 3,
+      });
+
+      expect(await runStudent(db, runTime(2), { semesters })).toBe("skipped");
+    });
+
+    it("ignores another user's record with the same assessment ID", async () => {
+      const { db } = fakeRecords({
+        "u2_a1_2026-10-14": storedRecord("u2", "a1", { status: "sent", attempts: 1 }),
+      });
+      expect(await runStudent(db, runTime(0), { semesters: [[item("a1", "2026-10-21")]] })).toBe(
+        "sent",
+      );
+      expect(emailed()).toEqual([["a1"]]);
+    });
+
+    it("sends both emails in separate records when due date and timing shift by the same days", async () => {
+      const { db, records } = fakeRecords();
+      // Due Oct 16 at 7 days -> targetDay Oct 9
+      expect(
+        await runStudent(db, toronto(10, 9, 9, 30), {
+          userData: { notificationDaysBefore: 7 },
+          semesters: [[item("a1", "2026-10-16")]],
+        }),
+      ).toBe("sent");
+      // Due Oct 10 at 1 day -> same targetDay Oct 9
+      expect(
+        await runStudent(db, toronto(10, 9, 10, 0), {
+          userData: { notificationDaysBefore: 1 },
+          semesters: [[item("a1", "2026-10-10")]],
+        }),
+      ).toBe("sent");
+      expect(emailed()).toEqual([["a1"], ["a1"]]);
+      expect(records.size).toBe(2);
+      expect(records.get("u1_a1_2026-10-09")).toMatchObject({
+        dueDate: "2026-10-16",
+        status: "sent",
+      });
+      expect(records.get("u1_a1_2026-10-09_2026-10-10")).toMatchObject({
+        dueDate: "2026-10-10",
+        status: "sent",
+      });
+    });
+
+    it("sends one email when two overlapping runs have different timings", async () => {
+      const { db } = fakeRecords();
+      const semesters = [[item("a1", "2026-10-21")]];
+
+      const outcomes = await Promise.all([
+        runStudent(db, runTime(0), { userData: { notificationDaysBefore: 7 }, semesters }),
+        runStudent(db, runTime(0), { userData: { notificationDaysBefore: 2 }, semesters }),
+      ]);
+      expect(outcomes).toEqual(["sent", "skipped"]);
+      expect(emailed()).toEqual([["a1"]]);
+    });
+
+    it("carries tries on in one record after a failure and a timing change", async () => {
+      const { db, records } = fakeRecords();
+      const semesters = [[item("a1", "2026-10-21")]];
+
+      sendMail.mockRejectedValueOnce(new Error("Mailbox unavailable"));
+      expect(
+        await runStudent(db, runTime(0), { userData: { notificationDaysBefore: 7 }, semesters }),
+      ).toBe("failed");
+      expect(
+        await runStudent(db, runTime(1), { userData: { notificationDaysBefore: 2 }, semesters }),
+      ).toBe("sent");
+      expect(records.size).toBe(1);
+      expect(records.get("u1_a1_2026-10-14")).toMatchObject({
+        dueDate: "2026-10-21",
+        status: "sent",
+        attempts: 2,
+      });
+    });
+
+    it("sends once after being held for 3 days past the reminder day", async () => {
+      const { db, records } = fakeRecords();
+      const semesters = [[item("a1", "2026-10-21")]];
+
+      login.mockRejectedValue(new Error("Invalid login"));
+      for (const day of [14, 15, 16, 17]) {
+        expect(await runStudent(db, toronto(10, day, 9, 30), { semesters })).toBe("held");
+      }
+      expect(records.size).toBe(0);
+
+      login.mockResolvedValue(true);
+      expect(await runStudent(db, toronto(10, 18, 9, 30), { semesters })).toBe("sent");
+      expect(emailed()).toEqual([["a1"]]);
+      expect(records.get("u1_a1_2026-10-14")).toMatchObject({
+        dueDate: "2026-10-21",
+        status: "sent",
+        attempts: 1,
+      });
+    });
+
+    it("handles 31 late assessments across two queries in one email", async () => {
+      const { db } = fakeRecords();
+      const allIds = Array.from({ length: 31 }, (_, index) => `a${index + 1}`);
+      const semesters = [allIds.map((id) => item(id, "2026-10-21"))];
+
+      expect(await runStudent(db, runTime(0), { semesters })).toBe("sent");
+      expect(emailed()).toEqual([allIds]);
+      expect(await runStudent(db, runTime(1), { semesters })).toBe("skipped");
+    });
   });
 });

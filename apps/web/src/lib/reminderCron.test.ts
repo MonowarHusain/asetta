@@ -6,6 +6,7 @@ import {
   SEND_LEASE_MS,
   STOP_AFTER_MS,
   claimDecision,
+  claimFromRecords,
   cronRunId,
   isCronAuthorized,
 } from "./reminderCron";
@@ -115,6 +116,60 @@ describe("claimDecision", () => {
       expect(claimDecision(record, now)).toEqual({ claim: true, attempt: 1 });
     },
   );
+});
+
+describe("claimFromRecords", () => {
+  const now = new Date(Date.UTC(2026, 9, 12, 13, 35));
+  const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60 * 1000);
+
+  it("claims attempt 1 with no record when given none", () => {
+    expect(claimFromRecords([], now)).toEqual({ decision: { claim: true, attempt: 1 } });
+  });
+
+  it("reports sent when one record is sent among failed ones", () => {
+    const records = [
+      { id: "r1", status: "failed", attempts: 1, lastAttemptAt: minutesAgo(60) },
+      { id: "r2", status: "sent", attempts: 1, lastAttemptAt: minutesAgo(30) },
+      { id: "r3", status: "failed", attempts: MAX_SEND_ATTEMPTS, lastAttemptAt: minutesAgo(60) },
+    ];
+    expect(claimFromRecords(records, now)).toEqual({
+      decision: { claim: false, reason: "sent" },
+    });
+  });
+
+  it("lets a live sending record beat capped and waiting", () => {
+    const records = [
+      { id: "r1", status: "failed", attempts: 1, lastAttemptAt: minutesAgo(5) },
+      { id: "r2", status: "failed", attempts: MAX_SEND_ATTEMPTS, lastAttemptAt: minutesAgo(60) },
+      { id: "r3", status: "sending", attempts: 1, lastAttemptAt: minutesAgo(2) },
+    ];
+    expect(claimFromRecords(records, now)).toEqual({
+      decision: { claim: false, reason: "sending" },
+    });
+  });
+
+  it("lets a capped record beat a claimable one", () => {
+    const records = [
+      { id: "r1", status: "failed", attempts: 1, lastAttemptAt: minutesAgo(60) },
+      { id: "r2", status: "failed", attempts: MAX_SEND_ATTEMPTS, lastAttemptAt: minutesAgo(60) },
+    ];
+    expect(claimFromRecords(records, now)).toEqual({
+      decision: { claim: false, reason: "capped" },
+    });
+  });
+
+  it("picks the claimable record with the most attempts so its count carries on", () => {
+    const first = { id: "r1", status: "failed", attempts: 1, lastAttemptAt: minutesAgo(60) };
+    const second = { id: "r2", status: "failed", attempts: 2, lastAttemptAt: minutesAgo(60) };
+    expect(claimFromRecords([first, second], now)).toEqual({
+      decision: { claim: true, attempt: 3 },
+      record: second,
+    });
+    expect(claimFromRecords([second, first], now)).toEqual({
+      decision: { claim: true, attempt: 3 },
+      record: second,
+    });
+  });
 });
 
 describe("cronRunId", () => {

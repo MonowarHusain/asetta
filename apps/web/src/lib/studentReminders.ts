@@ -2,18 +2,22 @@ import type { Auth } from "firebase-admin/auth";
 import {
   FieldValue,
   Timestamp,
+  type CollectionReference,
   type DocumentData,
   type DocumentReference,
   type DocumentSnapshot,
   type Firestore,
+  type Query,
   type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from "firebase-admin/firestore";
 import type { ReminderMailer } from "./email";
-import { MAX_SEND_ATTEMPTS, claimDecision } from "./reminderCron";
+import { MAX_SEND_ATTEMPTS, claimFromRecords, type ReminderRecord } from "./reminderCron";
 import { reminderPreferences } from "./reminderPreferences";
 import {
   dueReminders,
   nextReminderRun,
+  recordCoversDueDate,
   reminderDueDates,
   reminderRecordId,
   resolveTimeZone,
@@ -156,32 +160,106 @@ interface ReminderWithRecord {
   ref: DocumentReference;
 }
 
+const IN_QUERY_LIMIT = 30;
+
+interface StoredReminderRecord extends ReminderRecord {
+  id: string;
+  ref: DocumentReference;
+  assessmentId: unknown;
+  dueDate: unknown;
+  targetDay: unknown;
+  daysUntilDue: unknown;
+}
+
+const toStoredRecord = (snapshot: DocumentSnapshot): StoredReminderRecord => ({
+  id: snapshot.id,
+  ref: snapshot.ref,
+  assessmentId: snapshot.get("assessmentId"),
+  status: snapshot.get("status"),
+  attempts: snapshot.get("attempts"),
+  lastAttemptAt: toDate(snapshot.get("lastAttemptAt")),
+  dueDate: snapshot.get("dueDate"),
+  targetDay: snapshot.get("targetDay"),
+  daysUntilDue: snapshot.get("daysUntilDue"),
+});
+
+/**
+ * Reads every stored notification record for these assessments belonging to `uid`, in parallel
+ * batches of 30 (`in` query limit). Filters `userId` in memory to stay on the single-field index.
+ */
+async function readRecords(
+  get: (query: Query) => Promise<QuerySnapshot>,
+  notifications: CollectionReference,
+  uid: string,
+  assessmentIds: string[],
+): Promise<StoredReminderRecord[]> {
+  const uniqueIds = [...new Set(assessmentIds)];
+  const queries: Promise<QuerySnapshot>[] = [];
+  for (let start = 0; start < uniqueIds.length; start += IN_QUERY_LIMIT) {
+    const batch = uniqueIds.slice(start, start + IN_QUERY_LIMIT);
+    queries.push(
+      get(
+        notifications
+          .where("assessmentId", "in", batch)
+          .select(
+            "userId",
+            "assessmentId",
+            "status",
+            "attempts",
+            "lastAttemptAt",
+            "dueDate",
+            "targetDay",
+            "daysUntilDue",
+          ),
+      ),
+    );
+  }
+  const snapshots = await Promise.all(queries);
+  const records: StoredReminderRecord[] = [];
+  for (const snapshot of snapshots) {
+    for (const doc of snapshot.docs) {
+      if (doc.get("userId") !== uid) continue;
+      records.push(toStoredRecord(doc));
+    }
+  }
+  return records;
+}
+
 /**
  * Which of these reminders this run may send now, by their records. `retry`: another one still
  * waits for its next try, or another run is busy with it.
  */
-async function readClaims(
-  source: { getAll(...refs: DocumentReference[]): Promise<DocumentSnapshot[]> },
-  reminders: ReminderWithRecord[],
+function decideClaims(
+  notifications: CollectionReference,
+  uid: string,
+  records: StoredReminderRecord[],
+  reminders: DueReminder[],
   now: Date,
 ) {
+  const byAssessment = new Map<string, StoredReminderRecord[]>();
+  for (const record of records) {
+    if (typeof record.assessmentId !== "string") continue;
+    const list = byAssessment.get(record.assessmentId);
+    if (list) list.push(record);
+    else byAssessment.set(record.assessmentId, [record]);
+  }
+
   const claims: (ReminderWithRecord & { attempt: number })[] = [];
   let retry = false;
-  const snapshots = await source.getAll(...reminders.map(({ ref }) => ref));
-  snapshots.forEach((snapshot, index) => {
-    const decision = claimDecision(
-      snapshot.exists
-        ? {
-            status: snapshot.get("status"),
-            attempts: snapshot.get("attempts"),
-            lastAttemptAt: toDate(snapshot.get("lastAttemptAt")),
-          }
-        : undefined,
-      now,
+  for (const reminder of reminders) {
+    const assessmentRecords = byAssessment.get(reminder.assessmentId) ?? [];
+    const covering = assessmentRecords.filter((record) =>
+      recordCoversDueDate(record, reminder.dueDate),
     );
-    if (decision.claim) claims.push({ ...reminders[index], attempt: decision.attempt });
-    else if (decision.reason === "waiting" || decision.reason === "sending") retry = true;
-  });
+    const { decision, record } = claimFromRecords(covering, now);
+    if (decision.claim) {
+      const taken = new Set(assessmentRecords.map((existing) => existing.id));
+      const ref = record?.ref ?? notifications.doc(reminderRecordId(uid, reminder, taken));
+      claims.push({ reminder, ref, attempt: decision.attempt });
+    } else if (decision.reason === "waiting" || decision.reason === "sending") {
+      retry = true;
+    }
+  }
   return { claims, retry };
 }
 
@@ -212,16 +290,15 @@ export async function sendReminders(
 ): Promise<{ status: EmailStatus; retry: boolean }> {
   if (reminders.length === 0) return { status: "skipped", retry: false };
 
-  // A sent reminder stays due for the catch-up days; settle those with one read, no transaction.
+  // A sent reminder stays in the window until it is due; settle those before opening a transaction.
   const notifications = db.collection("notifications");
-  const unsent = await readClaims(
-    db,
-    reminders.map((reminder) => ({
-      reminder,
-      ref: notifications.doc(reminderRecordId(uid, reminder)),
-    })),
-    now,
+  const existing = await readRecords(
+    (query) => query.get(),
+    notifications,
+    uid,
+    reminders.map((reminder) => reminder.assessmentId),
   );
+  const unsent = decideClaims(notifications, uid, existing, reminders, now);
   if (unsent.claims.length === 0) return { status: "skipped", retry: unsent.retry };
 
   const recipient = await getRecipient();
@@ -236,7 +313,25 @@ export async function sendReminders(
   // Claim the reminders before sending: the transaction lets only one run move a record to
   // "sending", so overlapping runs (the schedule and a backstop) can't both send it.
   const claimed = await db.runTransaction(async (transaction) => {
-    const current = await readClaims(transaction, unsent.claims, now);
+    const pending = unsent.claims.map(({ reminder }) => reminder);
+    const [queried, direct] = await Promise.all([
+      readRecords(
+        (query) => transaction.get(query),
+        notifications,
+        uid,
+        pending.map((reminder) => reminder.assessmentId),
+      ),
+      transaction.getAll(
+        ...pending.map((reminder) => notifications.doc(reminderRecordId(uid, reminder))),
+      ),
+    ]);
+    const byId = new Map(queried.map((record) => [record.id, record]));
+    for (const snapshot of direct) {
+      if (snapshot.exists && !byId.has(snapshot.id)) {
+        byId.set(snapshot.id, toStoredRecord(snapshot));
+      }
+    }
+    const current = decideClaims(notifications, uid, [...byId.values()], pending, now);
     for (const { reminder, ref, attempt } of current.claims) {
       transaction.set(
         ref,
@@ -244,6 +339,7 @@ export async function sendReminders(
           userId: uid,
           assessmentId: reminder.assessmentId,
           ...names.get(reminder.assessmentId)!,
+          dueDate: reminder.dueDate,
           targetDay: reminder.targetDay,
           daysUntilDue: reminder.daysUntilDue,
           status: "sending",

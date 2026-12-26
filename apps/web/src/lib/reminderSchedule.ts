@@ -3,8 +3,9 @@
  * calendar link (lib/calendarFeed.ts). Reminders go out at 9:30 in each user's own time zone.
  *
  * A reminder belongs to a target day, N calendar days before the due date. From 9:30 that day, in
- * the user's zone, every run sends it until it has gone out (lib/reminderCron.ts keeps the record),
- * so a late or missed run catches up. The only module that imports the time zone library.
+ * the user's zone, runs send it until it has gone out or the work is due (lib/reminderCron.ts keeps
+ * the record), so a missed run or work added close to its due date still gets one email. The only
+ * module that imports the time zone library.
  */
 
 import { TZDateMini } from "@date-fns/tz";
@@ -17,12 +18,8 @@ import { DEFAULT_DUE_TIME, parseDueDate, parseDueTime } from "./upload/normalize
 export const DEFAULT_TIME_ZONE = "America/Toronto";
 const REMINDER_HOURS = 9;
 const REMINDER_MINUTES = 30;
-/**
- * How many days back a run still sends a reminder that hasn't gone out. Covers a failed send, a
- * missed run, and the daily backstop cron on its own (it runs before 9:30 in zones east of UTC+3,
- * so it sends the day before's reminders).
- */
-const CATCH_UP_DAYS = 2;
+/** Records without a `dueDate` field were sent up to 2 days after their target day. */
+const MAX_UNDATED_RECORD_LAG_DAYS = 2;
 
 export interface ReminderAssessment {
   id: string;
@@ -95,7 +92,7 @@ export function dueInstant(dueDate: unknown, dueTime: unknown, timeZone: string)
 const reminderSlot = (day: string, timeZone: string): Date =>
   zonedInstant(day, REMINDER_HOURS, REMINDER_MINUTES, timeZone);
 
-/** The reminders a run at `now` should send for one user, soonest due first (records not yet checked). */
+/** The reminders due at `now` for one user, soonest due first (records not yet checked). */
 export function dueReminders({
   assessments,
   settings,
@@ -108,7 +105,6 @@ export function dueReminders({
   now: Date;
 }): DueReminder[] {
   const today = localDay(now, timeZone);
-  const earliest = addDays(today, -CATCH_UP_DAYS);
   const todaysSlotPassed = now.getTime() >= reminderSlot(today, timeZone).getTime();
 
   const reminders: DueReminder[] = [];
@@ -125,7 +121,7 @@ export function dueReminders({
     if (now.getTime() >= zonedInstant(dueDate, hours, minutes, timeZone).getTime()) continue;
 
     const targetDay = addDays(dueDate, -settings.daysBefore);
-    if (targetDay > today || targetDay < earliest) continue;
+    if (targetDay > today) continue;
     if (targetDay === today && !todaysSlotPassed) continue;
 
     reminders.push({
@@ -141,9 +137,9 @@ export function dueReminders({
 }
 
 /**
- * The due dates (YYYY-MM-DD, inclusive) whose reminder a run at `now` may send: the reminder day
- * is today in the user's zone or one of the catch-up days before it. The cron reads only the
- * assessments due in this range; `dueReminders` then decides which go out.
+ * The due dates (YYYY-MM-DD, inclusive) whose reminder a run at `now` may send: from today in the
+ * user's zone through `daysBefore` days on. The cron reads only the assessments due in this range;
+ * `dueReminders` then decides which go out.
  */
 export function reminderDueDates(
   timeZone: string,
@@ -151,12 +147,35 @@ export function reminderDueDates(
   daysBefore: number,
 ): { from: string; to: string } {
   const today = localDay(now, timeZone);
-  return { from: addDays(today, daysBefore - CATCH_UP_DAYS), to: addDays(today, daysBefore) };
+  return { from: today, to: addDays(today, daysBefore) };
 }
 
-/** The `notifications/{id}` record for one reminder. */
-export function reminderRecordId(uid: string, reminder: DueReminder): string {
-  return `${uid}_${reminder.assessmentId}_${reminder.targetDay}`;
+/** Whether a stored record is about the assessment at this due date. */
+export function recordCoversDueDate(
+  record: { dueDate?: unknown; targetDay?: unknown; daysUntilDue?: unknown },
+  dueDate: string,
+): boolean {
+  if (typeof record.dueDate === "string") return record.dueDate === dueDate;
+  const targetDay = storedDate(record.targetDay);
+  if (!targetDay) return false;
+  if (typeof record.daysUntilDue !== "number" || !Number.isInteger(record.daysUntilDue)) {
+    return false;
+  }
+  const lag = daysBetween(targetDay, dueDate) - record.daysUntilDue;
+  return lag >= 0 && lag <= MAX_UNDATED_RECORD_LAG_DAYS;
+}
+
+/**
+ * The `notifications/{id}` record for one reminder. Appends the due date when another date's
+ * record already holds the base ID (both timing and due date shifted by the same number of days).
+ */
+export function reminderRecordId(
+  uid: string,
+  reminder: DueReminder,
+  taken: ReadonlySet<string> = new Set(),
+): string {
+  const base = `${uid}_${reminder.assessmentId}_${reminder.targetDay}`;
+  return taken.has(base) ? `${base}_${reminder.dueDate}` : base;
 }
 
 /**

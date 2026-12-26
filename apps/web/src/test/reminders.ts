@@ -5,6 +5,16 @@ export type Doc = Record<string, unknown>;
 /** The time of the nth half-hourly run from 9:30 in Toronto on October 19. */
 export const runTime = (run: number) => new Date(Date.UTC(2026, 9, 19, 13, 30 + 30 * run));
 
+/** A seeded `notifications/{id}` record with the fields `sendReminders` queries by. */
+export function storedRecord(uid: string, assessmentId: string, overrides: Doc = {}): Doc {
+  return {
+    userId: uid,
+    assessmentId,
+    dueDate: "2026-10-21",
+    ...overrides,
+  };
+}
+
 /** The `notifications` collection in memory: only the calls `sendReminders` makes. */
 export function fakeRecords(initial: Record<string, Doc> = {}) {
   const records = new Map(Object.entries(initial));
@@ -16,18 +26,54 @@ export function fakeRecords(initial: Record<string, Doc> = {}) {
     records.set(id, merged);
   };
   type Ref = { id: string };
-  const getAll = async (...refs: Ref[]) =>
-    refs.map(({ id }) => {
-      const data = records.get(id);
-      return { exists: data !== undefined, get: (key: string) => data?.[key] };
-    });
+  type FakeQuery = {
+    select: (...fields: string[]) => FakeQuery;
+    get: () => Promise<{ docs: unknown[] }>;
+  };
+  const snapshot = (id: string) => {
+    const data = records.get(id);
+    return {
+      id,
+      ref: { id },
+      exists: data !== undefined,
+      get: (key: string) => data?.[key],
+    };
+  };
+  const getAll = async (...refs: Ref[]) => refs.map(({ id }) => snapshot(id));
+  const queryRecords = (field: string, operator: string, value: unknown): FakeQuery => {
+    if (field !== "assessmentId" || operator !== "in" || !Array.isArray(value)) {
+      throw new Error(`Unsupported query: ${field} ${operator}`);
+    }
+    if (value.length > 30) {
+      throw new Error("Firestore 'in' queries accept at most 30 values");
+    }
+    const wanted = new Set(value);
+    const query: FakeQuery = {
+      select: () => query,
+      get: async () => ({
+        docs: [...records.entries()]
+          .filter(([, data]) => wanted.has(data.assessmentId))
+          .map(([id]) => snapshot(id)),
+      }),
+    };
+    return query;
+  };
   // One transaction at a time, as Firestore's locks make two over the same records
   let last: Promise<unknown> = Promise.resolve();
   const db = {
-    collection: () => ({ doc: (id: string) => ({ id }) }),
+    collection: () => ({
+      doc: (id: string) => ({ id }),
+      where: queryRecords,
+    }),
     getAll,
     runTransaction: (run: (transaction: unknown) => Promise<unknown>) =>
-      (last = last.then(() => run({ getAll, set: (ref: Ref, data: Doc) => write(ref.id, data) }))),
+      (last = last.then(() =>
+        run({
+          get: (query: FakeQuery) => query.get(),
+          getAll,
+          set: (ref: Ref, data: Doc) => write(ref.id, data),
+        }),
+      )),
     batch: () => {
       const updates: [string, Doc][] = [];
       return {
