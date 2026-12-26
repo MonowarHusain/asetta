@@ -1,7 +1,10 @@
 import { Assessment } from "../types/assessment";
 import { weightNote } from "./gradeCalculations";
 
-const HOUR_MS = 60 * 60 * 1000;
+const EVENT_MINUTES = 5;
+const REMINDER_MINUTES = 60;
+const TRIGGER_MINUTES = REMINDER_MINUTES - EVENT_MINUTES;
+const MINUTE_MS = 60 * 1000;
 
 const FEED_HEADER = [
   "BEGIN:VCALENDAR",
@@ -36,9 +39,14 @@ export function generateICSFile(
   assessments
     .filter((assessment) => !assessment.needsReview)
     .forEach((assessment) => {
-      const startDateTime = formatFloatingDateTime(assessment.dueDate, assessment.dueTime);
-      // One hour long; a late due time ends on the next day
-      const endDateTime = formatFloatingDateTime(assessment.dueDate, assessment.dueTime, 1);
+      // Five-minute block ending at the deadline so late deadlines (23:59) stay on their due day.
+      // Deadlines in the first five minutes after 00:00 start on the previous day.
+      const startDateTime = formatFloatingDateTime(
+        assessment.dueDate,
+        assessment.dueTime,
+        -EVENT_MINUTES,
+      );
+      const endDateTime = formatFloatingDateTime(assessment.dueDate, assessment.dueTime);
       const summary = `${assessment.courseName}: ${assessment.assignmentName}`;
       const description = `Weight: ${assessment.weight}%${weightNote(assessment)}\nStatus: ${assessment.status}`;
 
@@ -84,8 +92,8 @@ export function generateCalendarFeed(events: FeedEvent[], now: Date, maxBytes: n
     const lines = eventLines({
       id: assessment.id,
       stamp,
-      start: formatUTCStamp(dueAt),
-      end: formatUTCStamp(new Date(dueAt.getTime() + HOUR_MS)),
+      start: formatUTCStamp(new Date(dueAt.getTime() - EVENT_MINUTES * MINUTE_MS)),
+      end: formatUTCStamp(dueAt),
       summary,
       description,
     });
@@ -127,7 +135,8 @@ function eventLines({
     `DESCRIPTION:${escapeText(description)}`,
     "STATUS:CONFIRMED",
     "BEGIN:VALARM",
-    "TRIGGER:-PT1H", // Reminder 1 hour before
+    // Relative to DTSTART (EVENT_MINUTES before DTEND), so this fires REMINDER_MINUTES before the deadline
+    `TRIGGER:-PT${TRIGGER_MINUTES}M`,
     "ACTION:DISPLAY",
     "DESCRIPTION:Reminder",
     "END:VALARM",
@@ -141,15 +150,15 @@ const stripControlChars = (value: string) => value.replace(/(?![\t\n\r])\p{Cc}/g
 const pad = (value: number, width = 2) => String(value).padStart(width, "0");
 
 /**
- * A stored due date and time, plus `addHours`, as floating local time ("20261015T235900"),
+ * A stored due date and time, plus `addMinutes`, as floating local time ("20261015T235900"),
  * which calendar apps read in the viewer's own zone. The math runs in UTC because floating
  * time has no zone: going through the local zone (parseLocalDateTime) would let a DST gap
  * move it.
  */
-function formatFloatingDateTime(dateStr: string, timeStr: string, addHours = 0): string {
+function formatFloatingDateTime(dateStr: string, timeStr: string, addMinutes = 0): string {
   const [year, month, day] = dateStr.split("-").map(Number);
   const [hours, minutes] = timeStr.split(":").map(Number);
-  const moment = new Date(Date.UTC(year, month - 1, day, hours + addHours, minutes));
+  const moment = new Date(Date.UTC(year, month - 1, day, hours, minutes + addMinutes));
   return (
     `${pad(moment.getUTCFullYear(), 4)}${pad(moment.getUTCMonth() + 1)}${pad(moment.getUTCDate())}` +
     `T${pad(moment.getUTCHours())}${pad(moment.getUTCMinutes())}00`
