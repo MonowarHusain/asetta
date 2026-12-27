@@ -70,14 +70,14 @@ describe("generateICSFile", () => {
     expect(field(events[0], "UID")).toBe("ok@asetta.app");
   });
 
-  it("starts at the due moment in floating local time, the same in every zone", () => {
+  it("starts five minutes before the due moment in floating local time, the same in every zone", () => {
     const lines = onlyEvent({ dueDate: "2026-10-15", dueTime: "14:30" });
-    expect(field(lines, "DTSTART")).toBe("20261015T143000");
+    expect(field(lines, "DTSTART")).toBe("20261015T142500");
   });
 
-  it("ends an hour after the due moment", () => {
+  it("ends at the due moment", () => {
     const lines = onlyEvent({ dueDate: "2026-10-15", dueTime: "14:30" });
-    expect(field(lines, "DTEND")).toBe("20261015T153000");
+    expect(field(lines, "DTEND")).toBe("20261015T143000");
   });
 
   it("builds the UID from the assessment id", () => {
@@ -108,9 +108,9 @@ describe("generateICSFile", () => {
     expect(field(lines, "DESCRIPTION")).toBe("Weight: 2.5% (best 8 of 10)\\nStatus: Not started");
   });
 
-  it("adds a display alarm an hour before", () => {
+  it("adds a display alarm 55 minutes before start (one hour before the deadline)", () => {
     const ics = generateICSFile([makeAssessment()], "Fall 2026", NOW);
-    expect(ics).toContain("BEGIN:VALARM\r\nTRIGGER:-PT1H\r\nACTION:DISPLAY\r\n");
+    expect(ics).toContain("BEGIN:VALARM\r\nTRIGGER:-PT55M\r\nACTION:DISPLAY\r\n");
   });
 
   it("ends a 23:59 event no earlier than it starts", () => {
@@ -141,19 +141,32 @@ describe("generateICSFile", () => {
     }
   });
 
-  it("ends a 23:59 event at 00:59 the next day", () => {
-    const lines = onlyEvent({ dueDate: "2026-10-15", dueTime: "23:59" });
-    expect(field(lines, "DTEND")).toBe("20261016T005900");
+  it("keeps a 23:59 event on its own day", () => {
+    const lines = onlyEvent({ id: "late-1", dueDate: "2026-10-15", dueTime: "23:59" });
+    expect(field(lines, "UID")).toBe("late-1@asetta.app");
+    expect(field(lines, "DTSTART")).toBe("20261015T235400");
+    expect(field(lines, "DTEND")).toBe("20261015T235900");
   });
 
-  it("rolls a late end over into the next year", () => {
-    const lines = onlyEvent({ dueDate: "2026-12-31", dueTime: "23:30" });
-    expect(field(lines, "DTEND")).toBe("20270101T003000");
+  it("starts a midnight event five minutes earlier on the previous day", () => {
+    const lines = onlyEvent({ dueDate: "2026-10-16", dueTime: "00:00" });
+    expect(field(lines, "DTSTART")).toBe("20261015T235500");
+    expect(field(lines, "DTEND")).toBe("20261016T000000");
+  });
+
+  it("rolls a New Year's midnight start back into the previous year and keeps 23:59 in the same year", () => {
+    const newYearMidnight = onlyEvent({ dueDate: "2027-01-01", dueTime: "00:00" });
+    expect(field(newYearMidnight, "DTSTART")).toBe("20261231T235500");
+    expect(field(newYearMidnight, "DTEND")).toBe("20270101T000000");
+
+    const newYearsEve = onlyEvent({ dueDate: "2026-12-31", dueTime: "23:59" });
+    expect(field(newYearsEve, "DTSTART")).toBe("20261231T235400");
+    expect(field(newYearsEve, "DTEND")).toBe("20261231T235900");
   });
 
   it.each([
-    ["2026-03-08", "02:30", "20260308T023000", "20260308T033000"],
-    ["2026-11-01", "01:30", "20261101T013000", "20261101T023000"],
+    ["2026-03-08", "02:30", "20260308T022500", "20260308T023000"],
+    ["2026-11-01", "01:30", "20261101T012500", "20261101T013000"],
   ])("keeps %s %s as wall-clock time on a DST weekend", (dueDate, dueTime, start, end) => {
     const lines = onlyEvent({ dueDate, dueTime });
     expect(field(lines, "DTSTART")).toBe(start);
@@ -162,8 +175,8 @@ describe("generateICSFile", () => {
 
   it("pads an unpadded due time", () => {
     const lines = onlyEvent({ dueDate: "2026-10-15", dueTime: "9:05" });
-    expect(field(lines, "DTSTART")).toBe("20261015T090500");
-    expect(field(lines, "DTEND")).toBe("20261015T100500");
+    expect(field(lines, "DTSTART")).toBe("20261015T090000");
+    expect(field(lines, "DTEND")).toBe("20261015T090500");
   });
 
   it("stamps DTSTAMP in UTC from the moment the file is made", () => {
@@ -235,8 +248,13 @@ describe("generateCalendarFeed", () => {
   it("writes DTSTART, DTEND and DTSTAMP as exact UTC instants with Z", () => {
     const lines = onlyFeedEvent({}, new Date(Date.UTC(2026, 9, 16, 3, 59, 0)));
     expect(field(lines, "DTSTAMP")).toBe("20261011T160509Z");
-    expect(field(lines, "DTSTART")).toBe("20261016T035900Z");
-    expect(field(lines, "DTEND")).toBe("20261016T045900Z");
+    expect(field(lines, "DTSTART")).toBe("20261016T035400Z");
+    expect(field(lines, "DTEND")).toBe("20261016T035900Z");
+  });
+
+  it("adds a display alarm 55 minutes before start (one hour before the deadline)", () => {
+    const ics = generateCalendarFeed([{ assessment: makeAssessment(), dueAt: DUE }], NOW, MAX);
+    expect(ics).toContain("BEGIN:VALARM\r\nTRIGGER:-PT55M\r\nACTION:DISPLAY\r\n");
   });
 
   it("keeps the same UID when an assessment's due date changes", () => {
@@ -364,5 +382,21 @@ describe("generateCalendarFeed", () => {
       "e2@asetta.app",
       "e3@asetta.app",
     ]);
+  });
+
+  it("ends a 23:59 UTC deadline at the due time instead of running past midnight", () => {
+    const dueAt = new Date(Date.UTC(2026, 9, 15, 23, 59, 0));
+    const lines = onlyFeedEvent({ id: "late-feed-1" }, dueAt);
+    expect(field(lines, "UID")).toBe("late-feed-1@asetta.app");
+    expect(field(lines, "DTSTART")).toBe("20261015T235400Z");
+    expect(field(lines, "DTEND")).toBe("20261015T235900Z");
+  });
+
+  it("starts a midnight UTC deadline five minutes earlier on the previous day", () => {
+    const midnight = new Date(Date.UTC(2027, 0, 1, 0, 0, 0));
+    const lines = onlyFeedEvent({ id: "ny-feed-1" }, midnight);
+    expect(field(lines, "UID")).toBe("ny-feed-1@asetta.app");
+    expect(field(lines, "DTSTART")).toBe("20261231T235500Z");
+    expect(field(lines, "DTEND")).toBe("20270101T000000Z");
   });
 });

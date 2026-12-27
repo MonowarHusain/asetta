@@ -116,11 +116,17 @@ describe("calendarFile", () => {
       },
     });
 
-    // Auckland Oct 15 09:00 NZDT = Oct 14 20:00 UTC
-    expect(await calendarFile(fake.db, tAuckland, NOW)).toContain("DTSTART:20261014T200000Z");
-    // Toronto Oct 15 09:00 EDT = Oct 15 13:00 UTC
-    expect(await calendarFile(fake.db, tMissing, NOW)).toContain("DTSTART:20261015T130000Z");
-    expect(await calendarFile(fake.db, tInvalid, NOW)).toContain("DTSTART:20261015T130000Z");
+    // Auckland Oct 15 09:00 NZDT = Oct 14 20:00 UTC (starts 5 minutes earlier)
+    const auckland = await calendarFile(fake.db, tAuckland, NOW);
+    expect(auckland).toContain("DTSTART:20261014T195500Z");
+    expect(auckland).toContain("DTEND:20261014T200000Z");
+    // Toronto Oct 15 09:00 EDT = Oct 15 13:00 UTC (starts 5 minutes earlier)
+    const missing = await calendarFile(fake.db, tMissing, NOW);
+    expect(missing).toContain("DTSTART:20261015T125500Z");
+    expect(missing).toContain("DTEND:20261015T130000Z");
+    const invalid = await calendarFile(fake.db, tInvalid, NOW);
+    expect(invalid).toContain("DTSTART:20261015T125500Z");
+    expect(invalid).toContain("DTEND:20261015T130000Z");
   });
 
   it("reuses the stored file for 5h59m without reading user, semesters or assessments, then rebuilds at 6h", async () => {
@@ -140,7 +146,8 @@ describe("calendarFile", () => {
 
     const first = await calendarFile(fake.db, token, NOW);
     expect(first).toContain("UID:a1@asetta.app");
-    expect(first).toContain("DTSTART:20261015T140000Z");
+    expect(first).toContain("DTSTART:20261015T135500Z");
+    expect(first).toContain("DTEND:20261015T140000Z");
 
     // Change the due date in Firestore
     fake.store.set("users/u1/semesters/s1/assessments/a1", {
@@ -164,8 +171,9 @@ describe("calendarFile", () => {
     const at6h = new Date(NOW.getTime() + REUSE_MS);
     const rebuilt = await calendarFile(fake.db, token, at6h);
     expect(rebuilt).toContain("UID:a1@asetta.app");
-    expect(rebuilt).toContain("DTSTART:20261020T160000Z");
-    expect(rebuilt).not.toContain("DTSTART:20261015T140000Z");
+    expect(rebuilt).toContain("DTSTART:20261020T155500Z");
+    expect(rebuilt).toContain("DTEND:20261020T160000Z");
+    expect(rebuilt).not.toContain("DTEND:20261015T140000Z");
   });
 
   it("returns null immediately after turning off, replacing, or deleting the account even with a fresh cached file", async () => {
